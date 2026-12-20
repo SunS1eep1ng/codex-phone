@@ -6,7 +6,8 @@ import {
   copyFile,
   rm,
 } from "node:fs/promises";
-import { join, resolve, sep } from "node:path";
+import { join, resolve, sep, delimiter, basename } from "node:path";
+import { lock, downloadVerified } from "./prepare-upstream.mjs";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -46,22 +47,35 @@ const run = (p, values) =>
     windowsHide: true,
     env: { ...process.env, JAVA_HOME: jdk },
   });
-const source = join(destination, "MainActivity.java");
-let code = await readFile(
-  join(root, "android/src/io/github/suns1eep1ng/codexphone/MainActivity.java"),
-  "utf8",
+const zxing = await downloadVerified(
+  lock.android.zxing,
+  join(root, ".cache/zxing-core-3.5.4.jar"),
 );
+const assets = join(destination, "assets");
+await mkdir(assets, { recursive: true });
+await copyFile(
+  join(root, "licenses/Apache-2.0.txt"),
+  join(assets, "ZXing-Apache-2.0.txt"),
+);
+await copyFile(join(root, "src/mobile.css"), join(assets, "mobile.css"));
+await copyFile(join(root, "src/mobile.js"), join(assets, "mobile.js"));
+const sources = [];
+for (const path of await files(join(root, "android/src"), ".java")) {
+  let code = await readFile(path, "utf8");
+  if (debug)
+    code = code.replaceAll(
+      "io.github.suns1eep1ng.codexphone",
+      "io.github.suns1eep1ng.codexphone.dev",
+    );
+  const source = join(destination, basename(path));
+  await writeFile(source, code);
+  sources.push(source);
+}
 let manifest = await readFile(
   join(root, "android/AndroidManifest.xml"),
   "utf8",
 );
 if (debug) {
-  code = code
-    .replaceAll(
-      "io.github.suns1eep1ng.codexphone",
-      "io.github.suns1eep1ng.codexphone.dev",
-    )
-    .replaceAll("codexphone-public", "codexphone-public-dev");
   manifest = manifest
     .replaceAll(
       "io.github.suns1eep1ng.codexphone",
@@ -70,7 +84,6 @@ if (debug) {
     .replaceAll("codexphone-public", "codexphone-public-dev")
     .replace('android:label="Codex Phone"', 'android:label="Codex Phone Dev"');
 }
-await writeFile(source, code);
 await writeFile(join(destination, "AndroidManifest.xml"), manifest);
 const resources = join(destination, "resources.zip"),
   unsigned = join(destination, "unsigned.apk");
@@ -94,6 +107,8 @@ run(join(tools, exe("aapt2")), [
   "--java",
   join(destination, "gen"),
   "--auto-add-overlay",
+  "-A",
+  assets,
 ]);
 async function files(dir, ext) {
   const result = [];
@@ -112,12 +127,35 @@ run(join(jdk, "bin", exe("javac")), [
   "-target",
   "8",
   "-classpath",
-  platform,
+  [platform, zxing].join(delimiter),
   "-d",
   join(destination, "classes"),
-  source,
+  ...sources,
   ...(await files(join(destination, "gen"), ".java")),
 ]);
+// Exercise the same link parser and scanner code on the host JVM. The test
+// output is deliberately separate from the classes passed to D8.
+if (!debug) {
+  const testClasses = join(destination, "host-tests");
+  await mkdir(testClasses, { recursive: true });
+  const classpath = [testClasses, join(destination, "classes"), zxing].join(
+    delimiter,
+  );
+  run(join(jdk, "bin", exe("javac")), [
+    "-encoding",
+    "UTF-8",
+    "-cp",
+    classpath,
+    "-d",
+    testClasses,
+    join(root, "tests/PairLinkTest.java"),
+  ]);
+  run(java, [
+    "-cp",
+    classpath,
+    "io.github.suns1eep1ng.codexphone.PairLinkTest",
+  ]);
+}
 run(java, [
   "-cp",
   join(tools, "lib/d8.jar"),
@@ -128,6 +166,7 @@ run(java, [
   "26",
   "--output",
   join(destination, "dex"),
+  zxing,
   ...(await files(join(destination, "classes"), ".class")),
 ]);
 run(join(jdk, "bin", exe("jar")), [

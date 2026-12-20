@@ -1,3 +1,4 @@
+import { pairingLink, pairingPage } from "./pairing.mjs";
 import { Command } from "commander";
 import { open, writeFile, readFile, unlink, rm } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
@@ -283,30 +284,31 @@ cli
   .command("pair")
   .option("--open")
   .action(async (options) => {
+    if (!(await ctx()).config.relay.endpoint)
+      throw new PhoneError("relay_not_configured");
     await start();
     const { config, dir } = await ctx();
-    if (!config.relay.endpoint) throw new PhoneError("relay_not_configured");
+    if (options.open) await startSupervisor(dir, root);
     const result = await control(config, "pair", {});
-    const link =
+    const link = pairingLink(result);
+    const page = join(dir, "pairing.html");
+    await writeFile(page, pairingPage(result), { mode: 0o600 });
+    if (options.open) openFile(page);
+    // Preserve the custom scheme for existing automation and older APKs.
+    const legacy =
       "codexphone-public://pair?" +
       new URLSearchParams({
         gateway: result.endpoint,
         code: result.code,
         device: result.deviceId,
       });
-    const escape = (s) =>
-      s
-        .replaceAll("&", "&amp;")
-        .replaceAll("<", "&lt;")
-        .replaceAll('"', "&quot;");
-    const page = join(dir, "pairing.html");
-    await writeFile(
-      page,
-      `<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>Codex Phone pairing</title><style>body{font:20px system-ui;max-width:700px;margin:60px auto;padding:24px}strong{font-size:48px;letter-spacing:8px}input{width:100%}</style><h1>Codex Phone · 手机配对</h1><p>Gateway / 入口：${escape(result.endpoint)}</p><strong>${result.code}</strong><p>Expires in 10 minutes; one use. / 10 分钟内有效，仅可使用一次。</p><p>Install the public APK, then enter this address and code or paste this link:</p><input readonly value="${escape(link)}"><p>请勿分享配对码或本页面。Do not share this page.</p>`,
-      { mode: 0o600 },
-    );
-    if (options.open) openFile(page);
-    output({ ...result, ok: true, pairingPage: page, pairingLink: link });
+    output({
+      ...result,
+      ok: true,
+      pairingPage: page,
+      pairingLink: legacy,
+      quickLink: link,
+    });
   });
 const phones = cli.command("phones");
 phones.command("list").action(async () => {

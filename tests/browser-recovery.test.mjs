@@ -144,6 +144,11 @@ test("draft protection includes whitespace, editable text and selected attachmen
   assert.equal(hasUnsentDraft(document), true);
   inputs = [];
   assert.equal(hasUnsentDraft(document), false);
+  for (const cls of ["attachment", "file-chip", "folder-chip", "skill-chip"]) {
+    document.querySelector = (selector) =>
+      selector.includes(".thread-composer-" + cls) ? {} : null;
+    assert.equal(hasUnsentDraft(document), true);
+  }
 });
 test("epoch changes reload the actual UI once; steady polling does not cause a reload storm", async () => {
   const h = harness();

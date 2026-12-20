@@ -1,4 +1,5 @@
 import http from "node:http";
+import { handoffPage } from "./pairing.mjs";
 import { equal } from "./auth.mjs";
 import { verifyControlRequest, controlResponse } from "./control-auth.mjs";
 const allowedAPI = new Set([
@@ -108,6 +109,15 @@ export function createGateway({
       const url = new URL(req.url, "http://localhost");
       const path = url.pathname;
       res.setHeader("Cache-Control", "no-store");
+      if (path === "/pair" && req.method === "GET") {
+        res.writeHead(200, {
+          "Content-Type": "text/html; charset=utf-8",
+          "Referrer-Policy": "no-referrer",
+          "Content-Security-Policy":
+            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        });
+        return res.end(handoffPage);
+      }
       const asset = staticAssets[path];
       if (asset && ["GET", "HEAD"].includes(req.method)) {
         const { createReadStream } = await import("node:fs");

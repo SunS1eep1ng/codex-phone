@@ -46,12 +46,27 @@ const recovery = defaultTreeAdapter.createElement(
 if (head.childNodes.length)
   defaultTreeAdapter.insertBefore(head, recovery, head.childNodes[0]);
 else defaultTreeAdapter.appendChild(head, recovery);
+defaultTreeAdapter.appendChild(
+  head,
+  defaultTreeAdapter.createElement("link", "http://www.w3.org/1999/xhtml", [
+    { name: "rel", value: "stylesheet" },
+    { name: "id", value: "codex-phone-mobile" },
+    { name: "href", value: "/phone-mobile.css" },
+  ]),
+);
+await cp(
+  join(root, "src/mobile.css"),
+  join(root, "dist/upstream/dist/phone-mobile.css"),
+);
 await writeFile(
   join(root, "dist/upstream/dist/index.html"),
   serialize(document),
 );
 await build({
-  entryPoints: [join(root, "src/browser-recovery.mjs")],
+  stdin: {
+    contents: 'import "./mobile.js"; import "./browser-recovery.mjs";',
+    resolveDir: join(root, "src"),
+  },
   outfile: join(root, "dist/upstream/dist/phone-recovery.js"),
   bundle: true,
   platform: "browser",

@@ -26,6 +26,7 @@
     "firebase": "12.2.1",
     "highlight.js": "11.11.1",
     "https-proxy-agent": "7.0.6",
+    "qrcode-generator": "2.0.4",
     "ws": "8.22.1"
   },
   "devDependencies": {

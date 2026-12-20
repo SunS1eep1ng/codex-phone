@@ -1,6 +1,10 @@
 # Compatibility and acceptance / 兼容与验收
 
-Evidence date: 2026-11-03.
+Desktop evidence date: 2026-11-03.
+
+Mobile UI, 0.1.1 candidate (2026-12-20) · Isolated Chromium tests used the built interface with synthetic conversations at 320, 360, 390 and 430 CSS pixels. The host JVM decoded a rendered pairing QR using the Android decoder. Camera permissions, lens focus, actual Android WebView and live phone pairing still need hardware acceptance.
+
+手机界面 0.1.1 候选版（2026-12-20）· 在隔离的 Chromium 中用模拟会话验证了 320、360、390、430 像素宽的构建界面。电脑 JVM 使用安卓端解码器读取了渲染后的配对二维码。相机权限、实机对焦、系统 WebView 和新版真机配对仍待验收。
 
 The unreleased 0.1.1 source passes isolated fault-injection and browser recovery tests. Its new Desktop-owned manager-service adapter was also checked against Desktop 26.1027.3384.0 using native thread/list, same-thread read, and pending-approval snapshot reads. Sending messages and responding to live approvals remain separate phone acceptance checks.
 

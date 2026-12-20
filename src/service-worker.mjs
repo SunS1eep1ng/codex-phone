@@ -9,6 +9,7 @@ export function isOwnedCache(name) {
 export function isStaticPath(path) {
   return (
     path === "/phone-recovery.js" ||
+    path === "/phone-mobile.css" ||
     path === "/manifest.webmanifest" ||
     /^\/icons\/[A-Za-z0-9._-]+\.(png|svg|ico)$/.test(path) ||
     /^\/assets\/[A-Za-z0-9._-]+\.(js|css|woff2?|png|svg|ico)$/.test(path)

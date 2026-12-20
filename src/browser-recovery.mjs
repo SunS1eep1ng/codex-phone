@@ -52,6 +52,13 @@ export function parseThreadId(hash = "") {
 }
 
 export function hasUnsentDraft(document) {
+  // The Vue composer resets the file input once it has made a preview.
+  if (
+    document.querySelector?.(
+      ".thread-composer-attachment, .thread-composer-file-chip, .thread-composer-folder-chip, .thread-composer-skill-chip",
+    )
+  )
+    return true;
   if (
     [...document.querySelectorAll("textarea")].some(
       (node) => String(node.value || "").length,
@@ -262,14 +269,18 @@ export function installBrowserRecovery({
       banner.setAttribute("role", "status");
       banner.setAttribute("aria-live", "polite");
       banner.style.cssText =
-        "position:fixed;left:12px;right:12px;top:max(12px,env(safe-area-inset-top));z-index:2147483647;padding:12px 14px;border:1px solid #8b9bb5;border-radius:10px;background:#172132;color:#fff;font:14px/1.5 system-ui;box-shadow:0 3px 18px #0005;overflow-wrap:anywhere";
+        "position:fixed;left:12px;right:12px;top:calc(54px + env(safe-area-inset-top));margin:auto;max-width:540px;z-index:2147483647;padding:12px 14px;border-radius:16px;background:#242529;color:#fff;font:14px/1.55 system-ui;box-shadow:0 5px 18px #0003;overflow-wrap:anywhere";
       (document.body || document.documentElement).append(banner);
     }
     const count = notice.snapshot?.uncertainOperations?.length || 0;
     const messages = {
       waiting: text(
-        "电脑连接暂时中断，正在等待恢复。",
-        "Computer connection interrupted. Waiting to recover.",
+        notice.reason === "network" || notice.reason === "offline"
+          ? "手机暂时无法访问入口，正在重连。请检查网络和 VPN 分流。"
+          : "正在恢复电脑会话…",
+        notice.reason === "network" || notice.reason === "offline"
+          ? "Reconnecting. Check your network and VPN app list."
+          : "Restoring your conversation…",
       ),
       authorization: text(
         "手机授权需要更新。请在应用菜单中重新连接；若授权已撤销，请重新配对。",
@@ -304,7 +315,7 @@ export function installBrowserRecovery({
         ? text("刷新会话", "Refresh conversation")
         : text("重新检查", "Check again");
     button.style.cssText =
-      "margin-left:10px;padding:4px 9px;border:1px solid #b5c8e8;border-radius:5px;background:#eef4ff;color:#12213a;font:inherit;cursor:pointer";
+      "margin:4px 0 0 8px;padding:7px 12px;border:none;border-radius:20px;background:#fff;color:#18191b;font:inherit;cursor:pointer";
     button.addEventListener("click", () => void controller.refresh());
     banner.replaceChildren(message, button);
     const uncertain = (notice.snapshot?.uncertainOperations || []).filter(

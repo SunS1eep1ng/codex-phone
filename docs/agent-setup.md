@@ -53,7 +53,7 @@ A failed native manager/module/history probe means unsupported Desktop internals
 
 1. Download the signed public APK from this repository's release; verify SHA-256. The APK has no preset gateway. API 26 is an installation minimum, not a promise about old WebView compatibility.
 2. Run `pair --open`. This rotates only this installation's one-use pairing code. The page and JSON contain secrets; do not put them in issues or Git.
-3. The user installs the APK and types the address/code, or pastes its `codexphone-public://pair` link.
+3. With the new APK, scan the QR inside the app and confirm the gateway. Alternatively paste the HTTPS `quickLink` or use the address and code. The v0.1.0 APK accepts manual entry or the legacy `pairingLink`. Keep both links private. Opening the local pairing page with `--open` also starts the supervisor.
 4. Choose an existing native conversation, send a harmless test message, and verify the same native ID and reply on Desktop.
 5. Close/reopen APK without a password; test mobile data; deliberately exercise a permission request with an innocuous operation and confirm the approval is reflected on Desktop.
 6. For an isolated acceptance deployment, restart its own tunnel and verify that the fixed address and saved phone authorization recover. Never restart another deployment for this check.

@@ -1,24 +1,25 @@
 package io.github.suns1eep1ng.codexphone;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.net.ConnectivityManager;
+import android.net.Network;
 import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
-import android.security.keystore.KeyGenParameterSpec;
-import android.security.keystore.KeyProperties;
-import android.util.Base64;
+import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
-import android.view.inputmethod.InputMethodManager;
 import android.webkit.CookieManager;
 import android.webkit.SslErrorHandler;
 import android.webkit.ValueCallback;
@@ -29,189 +30,908 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.Button;
-import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.PopupMenu;
-import android.widget.ScrollView;
+import android.widget.ProgressBar;
 import android.widget.TextView;
-import org.json.JSONObject;
-import java.io.ByteArrayOutputStream;
-import java.io.InputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.nio.charset.StandardCharsets;
-import java.security.KeyStore;
+import io.github.suns1eep1ng.codexphone.PhoneApi.ApiException;
+import io.github.suns1eep1ng.codexphone.PhoneApi.ApiResult;
+import io.github.suns1eep1ng.codexphone.PhoneApi.SavedConnection;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import javax.crypto.Cipher;
-import javax.crypto.KeyGenerator;
-import javax.crypto.SecretKey;
-import javax.crypto.spec.GCMParameterSpec;
+import org.json.JSONObject;
 
 public class MainActivity extends Activity {
-  private final ExecutorService network=Executors.newSingleThreadExecutor();
+  private final ExecutorService network = Executors.newSingleThreadExecutor();
   private SharedPreferences saved;
   private LinearLayout root;
-  private EditText gatewayInput,codeInput;
-  private TextView message;
+  private ConnectionScreen screen;
+  private boolean dark, foregrounded;
+  private PairLink scanned;
+  private String mode = "";
+  private static final int CAMERA_REQUEST = 421, SCAN_REQUEST = 422;
+  private long scanGeneration;
+  private long lastPaused;
+  private ConnectivityManager connectivity;
+  private Network currentNetwork;
+  private final ConnectivityManager.NetworkCallback networkCallback =
+      new ConnectivityManager.NetworkCallback() {
+        @Override
+        public void onAvailable(Network network) {
+          runOnUiThread(
+              () -> {
+                if (isDestroyed() || isFinishing()) return;
+                boolean changed = !network.equals(currentNetwork);
+                currentNetwork = network;
+                if (!changed || !foregrounded || connecting || renewing) return;
+                if (retryOnResume && web == null && saved.contains("credential")) {
+                  reconnectAttempt = 0;
+                  connect();
+                } else if (web != null) notifyRecovery(false);
+              });
+        }
+
+        @Override
+        public void onLost(Network network) {
+          runOnUiThread(
+              () -> {
+                if (network.equals(currentNetwork)) currentNetwork = null;
+              });
+        }
+      };
   private WebView web;
   private ValueCallback<Uri[]> fileChooser;
-  private boolean connecting=false,renewing=false;
-  private boolean retryOnResume=false;
-  private long lastAuth=0;
-  private volatile long connectionGeneration=0;
-  private int reconnectAttempt=0;
-  private String expectedDevice="",pendingLink="";
-  private int background=Color.rgb(244,246,249),foreground=Color.rgb(25,32,45);
-  private String t(String zh,String en){return getResources().getConfiguration().getLocales().get(0).getLanguage().equals("zh")?zh:en;}
-  private static class ApiException extends Exception { final String code; ApiException(String c,String text){super(text);code=c;} }
-  private boolean permanent(Exception e){return e instanceof ApiException && java.util.Arrays.asList("phone_not_authorized","wrong_computer").contains(((ApiException)e).code);}
-  private static final int FILE_REQUEST=420;
-  private static class ApiResult { JSONObject body;String cookie;ApiResult(JSONObject b,String c){body=b;cookie=c;} }
-  private static class SavedConnection {
-    final String gateway,device,phone,credential;
-    SavedConnection(String g,String d,String p,String c){gateway=g;device=d;phone=p;credential=c;}
+  private boolean connecting = false, renewing = false;
+  private boolean retryOnResume = false;
+  private long lastAuth = 0;
+  private volatile long connectionGeneration = 0;
+  private int reconnectAttempt = 0;
+
+  private int background = Color.WHITE, foreground = Color.rgb(25, 32, 45);
+
+  private String t(String zh, String en) {
+    return getResources().getConfiguration().getLocales().get(0).getLanguage().equals("zh")
+        ? zh
+        : en;
   }
-  private boolean current(long generation){return generation==connectionGeneration&&!isFinishing()&&!isDestroyed();}
-  private void whenCurrent(long generation,Runnable action){runOnUiThread(()->{if(current(generation))action.run();});}
-  private SavedConnection savedConnection(){return new SavedConnection(saved.getString("gateway",""),saved.getString("device",""),saved.getString("phone",""),saved.getString("credential",""));}
-  private boolean currentView(WebView view){return view==web&&!isFinishing()&&!isDestroyed()&&saved.contains("credential");}
-  @Override public void onCreate(Bundle state){
-    super.onCreate(state);saved=getSharedPreferences("connection",MODE_PRIVATE);
-    if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
-    if((getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES){background=Color.rgb(20,24,31);foreground=Color.rgb(235,239,247);}
-    if(getIntent().getData()!=null){showPairing(getIntent().getData().toString());}
-    else if(saved.contains("credential")){connect(false);}
+
+  private boolean permanent(Exception e) {
+    return e instanceof ApiException
+        && java.util.Arrays.asList("phone_not_authorized", "wrong_computer")
+            .contains(((ApiException) e).code);
+  }
+
+  private static final int FILE_REQUEST = 420;
+
+  private boolean current(long generation) {
+    return generation == connectionGeneration && !isFinishing() && !isDestroyed();
+  }
+
+  private void whenCurrent(long generation, Runnable action) {
+    runOnUiThread(
+        () -> {
+          if (current(generation)) action.run();
+        });
+  }
+
+  private SavedConnection savedConnection() {
+    return new SavedConnection(
+        saved.getString("gateway", ""),
+        saved.getString("device", ""),
+        saved.getString("phone", ""),
+        saved.getString("credential", ""));
+  }
+
+  private boolean currentView(WebView view) {
+    return view == web && !isFinishing() && !isDestroyed() && saved.contains("credential");
+  }
+
+  @Override
+  public void onCreate(Bundle state) {
+    super.onCreate(state);
+    saved = getSharedPreferences("connection", MODE_PRIVATE);
+    if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
+    dark =
+        (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+            == Configuration.UI_MODE_NIGHT_YES;
+    if (dark) {
+      background = 0xff171819;
+      foreground = 0xfff4f4f5;
+    }
+    getWindow().setStatusBarColor(background);
+    getWindow().setNavigationBarColor(background);
+    getWindow()
+        .getDecorView()
+        .setSystemUiVisibility(
+            dark
+                ? 0
+                : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+    connectivity = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+    try {
+      connectivity.registerDefaultNetworkCallback(networkCallback);
+    } catch (RuntimeException ignored) {
+      connectivity = null;
+    }
+    String link = consumeLink(getIntent());
+    if (!link.isEmpty()) showPairing(link);
+    else if (saved.contains("credential")) connect();
     else showPairing("");
   }
-  @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(intent.getData()!=null)showPairing(intent.getData().toString());}
-  @Override protected void onResume(){
+
+  private String consumeLink(Intent intent) {
+    String link = intent.getDataString();
+    intent.setData(null);
+    setIntent(intent);
+    return link == null ? "" : link;
+  }
+
+  @Override
+  protected void onNewIntent(Intent intent) {
+    super.onNewIntent(intent);
+    String link = consumeLink(intent);
+    if (link.isEmpty() || connecting) return;
+    if (web == null) {
+      showPairing(link);
+      return;
+    }
+    new AlertDialog.Builder(this)
+        .setTitle(t("打开新配对链接？", "Open pairing link?"))
+        .setMessage(t("当前页面将关闭，请先保存未发送的内容。", "Save any unsent work before leaving this page."))
+        .setNegativeButton(t("取消", "Cancel"), null)
+        .setPositiveButton(t("继续", "Continue"), (d, w) -> showPairing(link))
+        .show();
+  }
+
+  @Override
+  protected void onPause() {
+    foregrounded = false;
+    lastPaused = SystemClock.elapsedRealtime();
+    super.onPause();
+  }
+
+  @Override
+  protected void onResume() {
     super.onResume();
-    if(saved.contains("credential")&&!connecting&&!renewing){
-      if(web==null&&retryOnResume){reconnectAttempt=0;connect(false);}
-      else if(web!=null){if(SystemClock.elapsedRealtime()-lastAuth>300000)renewSilently();else notifyRecovery();}
+    foregrounded = true;
+    if (!saved.contains("credential") || connecting || renewing) return;
+    if (web == null && retryOnResume) {
+      reconnectAttempt = 0;
+      connect();
+    } else if (web != null) {
+      long now = SystemClock.elapsedRealtime();
+      if (now - lastAuth > 300000) renewSilently(false);
+      else notifyRecovery(lastPaused != 0 && now - lastPaused >= 5000);
     }
   }
-  private void notifyRecovery(){
-    // Reconcile authoritative history/approvals after suspension. The page protects
-    // its draft before reloading; no prompt or write RPC is replayed here.
-    final WebView target=web;final long generation=connectionGeneration;
-    if(target!=null)target.post(()->{if(current(generation)&&web==target)target.evaluateJavascript("(()=>{const r=globalThis.codexPhoneRecovery;if(r&&typeof r.resume==='function')r.resume();})()",null);});
+
+  // Short app switches probe in place. A full resync must respect local drafts.
+  private void notifyRecovery(boolean resume) {
+    final WebView target = web;
+    final long generation = connectionGeneration;
+    if (target != null)
+      target.post(
+          () -> {
+            if (!current(generation) || web != target) return;
+            target.evaluateJavascript(
+                "(()=>{const r=globalThis.codexPhoneRecovery;if(r)r."
+                    + (resume ? "resume" : "check")
+                    + "()})()",
+                null);
+          });
   }
-  private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
-  private TextView text(String value,int size){TextView v=new TextView(this);v.setText(value);v.setTextColor(foreground);v.setTextSize(size);v.setPadding(0,dp(8),0,dp(8));return v;}
-  private Button button(String label,View.OnClickListener click){Button b=new Button(this);b.setText(label);b.setOnClickListener(click);return b;}
-  private void layout(){
-    if(fileChooser!=null){fileChooser.onReceiveValue(null);fileChooser=null;}
-    if(web!=null){web.stopLoading();web.destroy();web=null;}
-    root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(background);
-    root.setOnApplyWindowInsetsListener((view,insets)->{if(Build.VERSION.SDK_INT>=30){android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars());int bottom=Math.max(bars.bottom,insets.getInsets(WindowInsets.Type.ime()).bottom);view.setPadding(bars.left,bars.top,bars.right,bottom);}return insets;});
+
+  private int dp(int value) {
+    return Math.round(value * getResources().getDisplayMetrics().density);
+  }
+
+  private void clearViews() {
+    if (fileChooser != null) {
+      fileChooser.onReceiveValue(null);
+      fileChooser = null;
+    }
+    WebView old = web;
+    web = null;
+    if (root != null) root.removeAllViews();
+    if (old != null) {
+      old.stopLoading();
+      old.destroy();
+    }
+    if (screen != null) {
+      screen.destroy();
+      screen = null;
+    }
+  }
+
+  private void layout() {
+    clearViews();
+    root = new LinearLayout(this);
+    root.setOrientation(LinearLayout.VERTICAL);
+    root.setBackgroundColor(background);
+    root.setOnApplyWindowInsetsListener(
+        (view, insets) -> {
+          if (Build.VERSION.SDK_INT >= 30) {
+            android.graphics.Insets bars =
+                insets.getInsets(
+                    WindowInsets.Type.systemBars()
+                        | WindowInsets.Type.displayCutout()
+                        | WindowInsets.Type.ime());
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return WindowInsets.CONSUMED;
+          }
+          return insets;
+        });
     setContentView(root);
+    root.requestApplyInsets();
   }
-  private void showPairing(String link){
-    retryOnResume=false;connectionGeneration++;connecting=false;renewing=false;layout();pendingLink=link;expectedDevice="";
-    ScrollView scroll=new ScrollView(this);LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(dp(24),dp(22),dp(24),dp(22));scroll.addView(box);root.addView(scroll);
-    box.addView(text(t("连接你的电脑","Connect your computer"),27));box.addView(text(t("首次配对后，点开应用即可继续电脑上的 Codex 会话。","Pair once, then open the app to continue your native Desktop conversations."),15));
-    box.addView(text(t("连接入口","Gateway address"),14));gatewayInput=new EditText(this);gatewayInput.setTextColor(foreground);gatewayInput.setSingleLine(true);gatewayInput.setInputType(17);gatewayInput.setHint("https://…workers.dev");
-    String defaultGateway=saved.getString("gateway",getString(R.string.default_gateway));gatewayInput.setText(defaultGateway);box.addView(gatewayInput);
-    box.addView(text(t("电脑配对页上的 8 位配对码","8-digit code from your computer"),14));codeInput=new EditText(this);codeInput.setTextColor(foreground);codeInput.setSingleLine(true);codeInput.setInputType(2);codeInput.setHint(t("配对码","Pairing code"));box.addView(codeInput);
-    box.addView(button(t("粘贴配对链接","Paste pairing link"),v->{ClipboardManager clipboard=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);ClipData clip=clipboard.getPrimaryClip();if(clip!=null&&clip.getItemCount()>0)fillLink(clip.getItemAt(0).coerceToText(this).toString());}));
-    box.addView(button(t("配对并连接","Pair and connect"),v->pair()));message=text(t("在电脑开始菜单搜索“Codex 手机配对”可生成新的配对码。","On your PC, open Codex Phone Pair from the Start menu."),14);box.addView(message);
-    if(!link.isEmpty())fillLink(link);
+
+  private void showScreen(String next, String message, boolean error) {
+    if (screen == null) {
+      layout();
+      screen = new ConnectionScreen(this, t("zh", "en").equals("zh"), dark, this::action);
+      root.addView(screen, new LinearLayout.LayoutParams(-1, -1));
+    }
+    mode = next;
+    screen.show(
+        mode,
+        saved.contains("credential"),
+        saved.getString("name", t("我的电脑", "My PC")),
+        scanned == null ? saved.getString("gateway", "") : scanned.gateway,
+        scanned == null ? "" : scanned.code,
+        message,
+        error);
   }
-  private void fillLink(String value){
-    try{Uri uri=Uri.parse(value.trim());if(!"codexphone-public".equals(uri.getScheme())||!"pair".equals(uri.getHost()))throw new Exception();
-      gatewayInput.setText(uri.getQueryParameter("gateway"));codeInput.setText(uri.getQueryParameter("code"));expectedDevice=uri.getQueryParameter("device");if(expectedDevice==null)expectedDevice="";message.setText(t("配对链接已填入，请确认连接入口后点击“配对并连接”。","Check the gateway address, then tap Pair and connect."));
-    }catch(Exception e){message.setText(t("这不是有效的 Codex Phone 配对链接。","Invalid Codex Phone pairing link."));}
+
+  private void showPairing(String link) {
+    retryOnResume = false;
+    connectionGeneration++;
+    connecting = false;
+    renewing = false;
+    reconnectAttempt = 0;
+    scanned = null;
+    if (!link.isEmpty()) {
+      try {
+        scanned = PairLink.parse(link);
+      } catch (Exception invalid) {
+        showScreen(
+            "home",
+            t("请扫描电脑上的配对二维码，或粘贴完整配对链接。", "Scan the pairing code or paste the entire pairing link."),
+            true);
+        return;
+      }
+    }
+    showScreen(scanned == null ? "home" : "confirm", "", false);
   }
-  private String normalizedGateway(String raw)throws Exception{
-    URL url=new URL(raw.trim());if(!"https".equals(url.getProtocol())||url.getUserInfo()!=null||url.getHost().isEmpty()||url.getQuery()!=null||url.getRef()!=null||(!url.getPath().isEmpty()&&!"/".equals(url.getPath())))throw new Exception(t("请输入完整的 HTTPS 连接入口。","Enter a full HTTPS gateway origin."));
-    return url.getProtocol()+"://"+url.getAuthority();
+
+  private void action(String name, String gateway, String code) {
+    if (screen == null || connecting) return;
+    switch (name) {
+      case "scan":
+        scanGeneration = connectionGeneration;
+        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+          openScanner();
+        else requestPermissions(new String[] {Manifest.permission.CAMERA}, CAMERA_REQUEST);
+        break;
+      case "paste":
+        ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        ClipData clip = clipboard.getPrimaryClip();
+        CharSequence value =
+            clip == null || clip.getItemCount() == 0 ? null : clip.getItemAt(0).getText();
+        if (value == null || value.length() == 0)
+          screen.status(t("请先复制配对链接。", "Copy the pairing link first."), false, true);
+        else showPairing(value.toString());
+        break;
+      case "manual":
+        scanned = null;
+        showScreen("manual", "", false);
+        break;
+      case "home":
+        showPairing("");
+        break;
+      case "cancel":
+      case "retry":
+        if (saved.contains("credential")) {
+          reconnectAttempt = 0;
+          connect();
+        }
+        break;
+      case "pair":
+      case "check":
+        pair(gateway, code, name.equals("check"));
+        break;
+    }
   }
-  private ApiResult api(String gateway,String route,JSONObject body)throws Exception{
-    HttpURLConnection connection=(HttpURLConnection)new URL(gateway+route).openConnection();connection.setConnectTimeout(12000);connection.setReadTimeout(20000);connection.setInstanceFollowRedirects(false);connection.setRequestProperty("Accept","application/json");
-    try{if(body!=null){connection.setRequestMethod("POST");connection.setDoOutput(true);connection.setRequestProperty("Content-Type","application/json");byte[] bytes=body.toString().getBytes(StandardCharsets.UTF_8);connection.setFixedLengthStreamingMode(bytes.length);try(java.io.OutputStream output=connection.getOutputStream()){output.write(bytes);}}
-      int status=connection.getResponseCode();InputStream input=status>=400?connection.getErrorStream():connection.getInputStream();ByteArrayOutputStream data=new ByteArrayOutputStream();if(input!=null)try(InputStream stream=input){byte[] bytes=new byte[4096];int n;while((n=stream.read(bytes))>=0){data.write(bytes,0,n);if(data.size()>65536)throw new Exception(t("电脑返回的数据异常。","Invalid response from computer."));}}
-      JSONObject result;try{result=new JSONObject(data.toString("UTF-8"));}catch(Exception e){throw new Exception(t("连接入口暂未就绪，请稍后重试。","Gateway is not ready. Try again shortly."));}
-      if(status<200||status>=300)throw new ApiException(result.optString("error"),readError(result.optString("error")));
-      return new ApiResult(result,connection.getHeaderField("Set-Cookie"));
-    }finally{connection.disconnect();}
+
+  private void openScanner() {
+    startActivityForResult(new Intent(this, ScanActivity.class), SCAN_REQUEST);
   }
-  private String readError(String key){
-    if("phone_not_authorized".equals(key))return t("手机授权已失效或已被撤销，请重新配对。","Phone authorization expired or was revoked. Pair again.");
-    if("invalid_pairing_code".equals(key))return t("配对码不正确，请检查电脑配对页。","Incorrect pairing code. Check the pairing page on your PC.");
-    if("pairing_expired".equals(key))return t("配对码已过期，请在电脑上重新生成。","Pairing code expired. Generate a new one on your PC.");
-    if("wrong_computer".equals(key))return t("这个入口连接的电脑与配对信息不一致。","Computer identity does not match this pairing.");
-    return t("暂时无法连接电脑，请确认电脑上的 ChatGPT 已打开，稍后重试。","Computer unavailable. Check that Codex Desktop is open, then retry.");
+
+  private void unavailable() {
+    if (screen != null)
+      screen.status(
+          t(
+              "相机不可用。可以粘贴配对链接或手动输入。",
+              "Camera unavailable. Paste a pairing link or enter the details manually."),
+          false,
+          true);
   }
-  private void pair(){
-    if(connecting)return;final String gateway,code=codeInput.getText().toString().trim();
-    try{gateway=normalizedGateway(gatewayInput.getText().toString());if(!code.matches("[0-9]{8}"))throw new Exception(t("请输入 8 位数字配对码。","Enter an 8-digit pairing code."));}catch(Exception e){message.setText(e.getMessage());return;}
-    final long generation=++connectionGeneration;connecting=true;renewing=false;message.setText(t("正在验证电脑并配对…","Checking computer and pairing…"));final String wanted=expectedDevice;
-    network.execute(()->{try{
-      if(!current(generation))return;
-      JSONObject info=api(gateway,"/phone-api/info",null).body;String device=info.getString("deviceId");if(!wanted.isEmpty()&&!wanted.equals(device))throw new Exception(t("入口与配对链接中的电脑不一致。","Gateway does not match the computer in the pairing link."));
-      if(!current(generation))return;
-      JSONObject data=new JSONObject().put("deviceId",device).put("code",code).put("name",Build.MANUFACTURER+" "+Build.MODEL);
-      ApiResult linked=api(gateway,"/phone-api/pair",data);if(!device.equals(linked.body.getString("deviceId")))throw new Exception(t("电脑身份校验失败。","Computer identity check failed."));
-      if(!current(generation))return;
-      final String encrypted=encrypt(linked.body.getString("credential")),phone=linked.body.getString("phoneId"),name=linked.body.getString("deviceName");
-      installCookie(gateway,linked.cookie,generation,()->{saved.edit().putString("gateway",gateway).putString("device",device).putString("phone",phone).putString("name",name).putString("credential",encrypted).remove("lastUrl").commit();showWeb(gateway);});
-    }catch(Exception e){whenCurrent(generation,()->{connecting=false;message.setText(e.getMessage()==null?t("连接失败，请重试。","Connection failed. Try again."):e.getMessage());});}});
+
+  @Override
+  public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+    super.onRequestPermissionsResult(request, permissions, results);
+    if (request != CAMERA_REQUEST || !current(scanGeneration) || screen == null) return;
+    if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) openScanner();
+    else unavailable();
   }
-  private void connect(boolean quiet){
-    if(connecting)return;retryOnResume=false;final long generation=++connectionGeneration;final SavedConnection connection=savedConnection();connecting=true;renewing=false;if(!quiet){layout();root.setPadding(dp(24),dp(36),dp(24),dp(24));root.addView(text(t("正在连接电脑…","Connecting to computer…"),24));message=text(t("正在恢复已保存的手机授权。","Restoring saved phone authorization."),15);root.addView(message);}
-    network.execute(()->{try{if(!current(generation))return;ApiResult result=api(connection.gateway,"/phone-api/session",credentials(connection));if(!current(generation))return;if(!connection.device.equals(result.body.getString("deviceId")))throw new Exception(t("电脑身份校验失败。","Computer identity check failed."));installCookie(connection.gateway,result.cookie,generation,()->showWeb(connection.gateway));}
-      catch(Exception e){whenCurrent(generation,()->{String reason=e.getMessage();showError(reason);if(saved.contains("credential")&&reconnectAttempt<8&&!permanent(e)){int delay=Math.min(15000,1000*(1<<reconnectAttempt++));root.addView(text(t("正在等待电脑连接恢复，将自动重试。","Waiting for computer. Retrying automatically."),14));root.postDelayed(()->{if(current(generation)&&!connecting)connect(false);},delay);}});}});
+
+  private String readError(String key) {
+    if ("bad_cookie".equals(key)) return cookieError();
+    if ("invalid_gateway".equals(key))
+      return t(
+          "入口没有返回 Codex Phone 数据，请检查地址。",
+          "This address did not return Codex Phone data. Check the gateway.");
+    if ("phone_not_authorized".equals(key))
+      return t("手机授权已失效或已被撤销，请重新配对。", "Phone authorization expired or was revoked. Pair again.");
+    if ("invalid_pairing_code".equals(key))
+      return t("配对码不正确，请检查电脑配对页。", "Incorrect pairing code. Check the pairing page on your PC.");
+    if ("pairing_expired".equals(key))
+      return t("配对码已过期，请在电脑上重新生成。", "Pairing code expired. Generate a new one on your PC.");
+    if ("wrong_computer".equals(key))
+      return t("这个入口连接的电脑与配对信息不一致。", "Computer identity does not match this pairing.");
+    if ("pairing_locked".equals(key))
+      return t(
+          "错误次数过多。请重新打开电脑上的 Codex Phone Pair 生成新码。",
+          "Too many attempts. Open Codex Phone Pair again for a fresh code.");
+    if ("desktop_not_ready".equals(key))
+      return t(
+          "已连到电脑，请打开 Codex 桌面应用并等待会话加载。",
+          "Computer reached. Open Codex Desktop and wait for it to load.");
+    return t(
+        "中继暂时连不上电脑。请检查电脑是否开机、联网，并已启动 Codex Phone。",
+        "The relay could not reach the PC. Check that it is awake, online and running Codex"
+            + " Phone.");
   }
-  private JSONObject credentials(SavedConnection connection)throws Exception{return new JSONObject().put("deviceId",connection.device).put("phoneId",connection.phone).put("credential",decrypt(connection.credential));}
-  private void installCookie(String gateway,String cookie,long generation,Runnable done)throws Exception{
-    if(!current(generation))return;
-    if(cookie==null||!cookie.startsWith("bridge_phone_session="))throw new Exception(t("电脑没有返回有效的手机会话。","Computer did not return a valid phone session."));
-    whenCurrent(generation,()->{CookieManager manager=CookieManager.getInstance();manager.setAcceptCookie(true);manager.setCookie(gateway,cookie,ok->{if(!current(generation)||network.isShutdown())return;network.execute(()->{if(!current(generation))return;manager.flush();whenCurrent(generation,()->{connecting=false;renewing=false;reconnectAttempt=0;lastAuth=SystemClock.elapsedRealtime();done.run();});});});});
+
+  private String friendly(Exception error) {
+    if (error instanceof ApiException) return readError(((ApiException) error).code);
+    if (error instanceof javax.net.ssl.SSLException)
+      return t(
+          "安全连接失败。请检查证书、手机时间和代理的 HTTPS 设置。",
+          "Secure connection failed. Check the certificate, phone clock and VPN settings.");
+    if (error instanceof java.security.GeneralSecurityException)
+      return t("无法读取本机保存的授权，请重新配对。", "Unable to read the saved authorization. Pair again.");
+    if (error instanceof java.io.IOException) {
+      if (connectivity != null && connectivity.getActiveNetwork() == null)
+        return t(
+            "手机没有联网。请连接 Wi-Fi 或打开移动数据。", "Phone offline. Connect to Wi-Fi or enable mobile data.");
+      return t(
+          "应用无法访问入口。如果浏览器能打开，请把 Codex Phone 加入手机 VPN 的代理应用列表，或切换网络。",
+          "App cannot reach the gateway. If it opens in a browser, include Codex Phone in the VPN"
+              + " app list or switch networks.");
+    }
+    return t(
+        "未收到有效的连接信息，请核对入口后重试。", "Invalid connection details. Check the gateway and try again.");
   }
-  private void renewSilently(){
-    if(renewing||connecting)return;final long generation=connectionGeneration;final SavedConnection connection=savedConnection();renewing=true;
-    network.execute(()->{try{if(!current(generation))return;ApiResult result=api(connection.gateway,"/phone-api/session",credentials(connection));if(!current(generation))return;if(!connection.device.equals(result.body.getString("deviceId")))throw new Exception(t("电脑身份校验失败。","Computer identity check failed."));installCookie(connection.gateway,result.cookie,generation,()->notifyRecovery());}catch(Exception e){whenCurrent(generation,()->{renewing=false;notifyRecovery();});}});
+
+  private void pair(String raw, String digits, boolean probe) {
+    if (connecting || !("manual".equals(mode) || "confirm".equals(mode))) return;
+    final PairLink link = scanned;
+    final String gateway, code = link == null ? digits.trim().replace(" ", "") : link.code;
+    try {
+      gateway = link == null ? PairLink.origin(raw) : link.gateway;
+    } catch (Exception e) {
+      screen.status(t("请输入完整的 HTTPS 入口地址。", "Enter a valid HTTPS gateway address."), false, true);
+      return;
+    }
+    if (!probe && !code.matches("[0-9]{8}")) {
+      screen.status(t("请输入 8 位配对码。", "Enter an 8-digit pairing code."), false, true);
+      return;
+    }
+    final long generation = ++connectionGeneration;
+    connecting = true;
+    renewing = false;
+    screen.status(t("正在核对电脑身份…", "Checking computer identity…"), true, false);
+    network.execute(
+        () -> {
+          try {
+            if (!current(generation)) return;
+            JSONObject info = PhoneApi.info(gateway, link == null ? null : link.device);
+            String device = info.getString("deviceId");
+            if (!current(generation)) return;
+            if (probe) {
+              String label = info.optString("deviceName", device);
+              whenCurrent(
+                  generation,
+                  () -> {
+                    connecting = false;
+                    screen.status(
+                        t("已找到电脑 ", "Computer reached · ")
+                            + label
+                            + t("。未使用配对码。", " · Pairing code unused."),
+                        false,
+                        false);
+                  });
+              return;
+            }
+            ApiResult linked =
+                PhoneApi.pair(gateway, device, code, Build.MANUFACTURER + " " + Build.MODEL);
+            if (!current(generation)) return;
+            final String encrypted = PhoneApi.encrypt(linked.body.getString("credential")),
+                phone = linked.body.getString("phoneId"),
+                name = linked.body.getString("deviceName");
+            installCookie(
+                gateway,
+                linked.cookie,
+                generation,
+                () -> {
+                  saved
+                      .edit()
+                      .putString("gateway", gateway)
+                      .putString("device", device)
+                      .putString("phone", phone)
+                      .putString("name", name)
+                      .putString("credential", encrypted)
+                      .remove("lastUrl")
+                      .apply();
+                  scanned = null;
+                  showWeb(gateway);
+                },
+                () -> {
+                  connecting = false;
+                  screen.status(cookieError(), false, true);
+                });
+          } catch (Exception e) {
+            whenCurrent(
+                generation,
+                () -> {
+                  connecting = false;
+                  screen.status(friendly(e), false, true);
+                });
+          }
+        });
   }
-  private void showError(String reason){
-    retryOnResume=true;connecting=false;layout();root.setPadding(dp(24),dp(30),dp(24),dp(24));root.addView(text(t("暂时没有连接上电脑","Computer unavailable"),24));root.addView(text(reason==null?t("请确认电脑联网并已打开 ChatGPT。","Check that your PC is online and Codex Desktop is open."):reason,15));root.addView(button(t("重试","Retry"),v->connect(false)));root.addView(button(t("重新配对","Pair again"),v->showPairing("")));
+
+  private void connect() {
+    if (connecting || !saved.contains("credential")) return;
+    retryOnResume = false;
+    final long generation = ++connectionGeneration;
+    final SavedConnection connection = savedConnection();
+    connecting = true;
+    renewing = false;
+    showScreen("saved", t("正在恢复上次会话…", "Restoring your conversation…"), false);
+    network.execute(
+        () -> {
+          try {
+            if (!current(generation)) return;
+            ApiResult result = PhoneApi.session(connection);
+            if (!current(generation)) return;
+            installCookie(
+                connection.gateway,
+                result.cookie,
+                generation,
+                () -> showWeb(connection.gateway),
+                () -> showError(cookieError(), false));
+          } catch (Exception e) {
+            whenCurrent(
+                generation,
+                () ->
+                    showError(
+                        friendly(e),
+                        !permanent(e) && !(e instanceof java.security.GeneralSecurityException)));
+          }
+        });
   }
-  private boolean sameOrigin(String value){try{return new URL(value).getAuthority().equals(new URL(saved.getString("gateway","")).getAuthority())&&"https".equals(new URL(value).getProtocol());}catch(Exception e){return false;}}
-  private void showWeb(String gateway){
-    retryOnResume=false;layout();LinearLayout bar=new LinearLayout(this);bar.setOrientation(LinearLayout.HORIZONTAL);bar.setPadding(dp(12),0,dp(8),0);
-    TextView title=text(saved.getString("name",t("我的电脑","My computer")),13);bar.addView(title,new LinearLayout.LayoutParams(0,dp(42),1));Button menu=button("⋮",v->{PopupMenu popup=new PopupMenu(this,v);popup.getMenu().add(t("重新连接","Reconnect")).setOnMenuItemClickListener(item->{connect(false);return true;});popup.getMenu().add(t("解除手机绑定","Unpair phone")).setOnMenuItemClickListener(item->{confirmUnpair();return true;});popup.show();});bar.addView(menu,new LinearLayout.LayoutParams(dp(48),dp(42)));root.addView(bar);
-    web=new WebView(this);web.setBackgroundColor(background);root.addView(web,new LinearLayout.LayoutParams(-1,0,1));WebSettings settings=web.getSettings();settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(true);settings.setAllowFileAccess(false);settings.setAllowContentAccess(true);settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);settings.setMediaPlaybackRequiresUserGesture(true);CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
-    web.setWebViewClient(new WebViewClient(){
-      @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request){if(!currentView(view))return true;String value=request.getUrl().toString();if(sameOrigin(value)||"about:blank".equals(value))return false;if(request.isForMainFrame()&&(value.startsWith("https://")||value.startsWith("http://"))){try{startActivity(new Intent(Intent.ACTION_VIEW,request.getUrl()));}catch(Exception ignored){}}return true;}
-      @Override public void doUpdateVisitedHistory(WebView view,String url,boolean reload){if(currentView(view)&&sameOrigin(url))saved.edit().putString("lastUrl",url).apply();}
-      @Override public void onReceivedSslError(WebView view,SslErrorHandler handler,SslError error){handler.cancel();if(currentView(view))showError(t("连接证书验证失败，请检查入口地址和手机时间。","TLS verification failed. Check gateway address and phone clock."));}
-      @Override public void onReceivedError(WebView view,WebResourceRequest request,WebResourceError error){if(currentView(view)&&request.isForMainFrame())showError(t("网页暂时无法加载，请检查手机网络后重试。","Page could not load. Check your network and retry."));}
-      @Override public void onReceivedHttpError(WebView view,WebResourceRequest request,WebResourceResponse response){if(currentView(view)&&request.isForMainFrame()&&response.getStatusCode()>=400)showError(t("电脑入口暂时不可用，请稍后重试。","Computer gateway unavailable. Try again shortly."));}
-    });
-    web.setWebChromeClient(new WebChromeClient(){@Override public boolean onShowFileChooser(WebView view,ValueCallback<Uri[]> callback,FileChooserParams params){if(!currentView(view)){callback.onReceiveValue(null);return false;}if(fileChooser!=null)fileChooser.onReceiveValue(null);fileChooser=callback;try{startActivityForResult(params.createIntent(),FILE_REQUEST);}catch(Exception e){fileChooser.onReceiveValue(null);fileChooser=null;return false;}return true;}});
-    String last=saved.getString("lastUrl","");web.loadUrl(sameOrigin(last)?last:gateway+"/#/device/"+saved.getString("device",""));
+
+  private String cookieError() {
+    return t(
+        "系统 WebView 没有保存会话。请更新 WebView 后重试。",
+        "WebView could not save the session. Update WebView and retry.");
   }
-  private void confirmUnpair(){
-    final long dialogGeneration=connectionGeneration;
-    new AlertDialog.Builder(this).setTitle(t("解除手机绑定？","Unpair this phone?")).setMessage(t("解除后需要重新使用电脑上的配对码。电脑会话会保留。","You will need a new pairing code. Desktop conversations are kept.")).setNegativeButton(t("取消","Cancel"),null).setPositiveButton(t("解除绑定","Unpair"),(dialog,which)->{
-      if(!current(dialogGeneration))return;
-      final long generation=++connectionGeneration;final SavedConnection connection=savedConnection();connecting=true;renewing=false;retryOnResume=false;
-      network.execute(()->{try{
-        if(!current(generation))return;api(connection.gateway,"/phone-api/unpair",credentials(connection));
-        whenCurrent(generation,()->{saved.edit().clear().apply();CookieManager manager=CookieManager.getInstance();manager.removeAllCookies(ok->{if(!current(generation)||network.isShutdown())return;network.execute(()->{if(!current(generation))return;manager.flush();whenCurrent(generation,()->showPairing(""));});});});
-      }catch(Exception e){whenCurrent(generation,()->{connecting=false;renewing=false;new AlertDialog.Builder(this).setMessage(t("暂时无法通知电脑解除授权，请联网后重试。","Could not notify computer. Reconnect and try again.")).setPositiveButton(t("知道了","OK"),null).show();});}});
-    }).show();
+
+  private void installCookie(
+      String gateway, String cookie, long generation, Runnable done, Runnable failed)
+      throws Exception {
+    if (!current(generation)) return;
+    if (cookie == null || !cookie.startsWith("bridge_phone_session="))
+      throw new ApiException("bad_cookie");
+    whenCurrent(
+        generation,
+        () -> {
+          CookieManager manager = CookieManager.getInstance();
+          manager.setAcceptCookie(true);
+          manager.setCookie(
+              gateway,
+              cookie,
+              ok -> {
+                if (!current(generation) || network.isShutdown()) return;
+                if (!Boolean.TRUE.equals(ok)) {
+                  failed.run();
+                  return;
+                }
+                network.execute(
+                    () -> {
+                      if (!current(generation)) return;
+                      try {
+                        manager.flush();
+                      } catch (RuntimeException error) {
+                        whenCurrent(generation, failed);
+                        return;
+                      }
+                      whenCurrent(
+                          generation,
+                          () -> {
+                            connecting = false;
+                            renewing = false;
+                            lastAuth = SystemClock.elapsedRealtime();
+                            done.run();
+                          });
+                    });
+              });
+        });
   }
-  private SecretKey key()throws Exception{
-    KeyStore store=KeyStore.getInstance("AndroidKeyStore");store.load(null);String alias="codex-phone-credential";
-    if(!store.containsAlias(alias)){KeyGenerator generator=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore");generator.init(new KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());generator.generateKey();}
-    return (SecretKey)store.getKey(alias,null);
+
+  private void renewSilently(boolean requested) {
+    if (renewing || connecting || web == null) return;
+    final long generation = connectionGeneration;
+    final SavedConnection connection = savedConnection();
+    renewing = true;
+    network.execute(
+        () -> {
+          try {
+            if (!current(generation)) return;
+            ApiResult result = PhoneApi.session(connection);
+            if (!current(generation)) return;
+            installCookie(
+                connection.gateway,
+                result.cookie,
+                generation,
+                () -> {
+                  if (web == null) return;
+                  if (!requested) {
+                    notifyRecovery(true);
+                    return;
+                  }
+                  WebView target = web;
+                  target.evaluateJavascript(
+                      "(()=>{if(globalThis.codexPhoneRecovery){codexPhoneRecovery.resume();return"
+                          + " true}return false})()",
+                      ok -> {
+                        if (!current(generation) || target != web || !"false".equals(ok)) return;
+                        new AlertDialog.Builder(this)
+                            .setMessage(t("刷新会话会清除未发送的草稿。", "Refreshing clears unsent drafts."))
+                            .setNegativeButton(t("取消", "Cancel"), null)
+                            .setPositiveButton(
+                                t("刷新", "Refresh"),
+                                (dialog, which) -> {
+                                  if (currentView(target)) target.reload();
+                                })
+                            .show();
+                      });
+                },
+                () -> {
+                  renewing = false;
+                  toast(cookieError());
+                });
+          } catch (Exception e) {
+            whenCurrent(
+                generation,
+                () -> {
+                  renewing = false;
+                  if (requested || permanent(e)) toast(friendly(e));
+                  notifyRecovery(false);
+                });
+          }
+        });
   }
-  private String encrypt(String value)throws Exception{Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.ENCRYPT_MODE,key());return Base64.encodeToString(cipher.getIV(),Base64.NO_WRAP)+":"+Base64.encodeToString(cipher.doFinal(value.getBytes(StandardCharsets.UTF_8)),Base64.NO_WRAP);}
-  private String decrypt(String value)throws Exception{String[] data=value.split(":",2);Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,Base64.decode(data[0],Base64.NO_WRAP)));return new String(cipher.doFinal(Base64.decode(data[1],Base64.NO_WRAP)),StandardCharsets.UTF_8);}
-  @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==FILE_REQUEST&&fileChooser!=null){fileChooser.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result,data));fileChooser=null;}}
-  @Override public void onBackPressed(){if(web!=null&&web.canGoBack())web.goBack();else super.onBackPressed();}
-  @Override protected void onDestroy(){connectionGeneration++;if(fileChooser!=null){fileChooser.onReceiveValue(null);fileChooser=null;}if(web!=null){web.destroy();web=null;}network.shutdownNow();super.onDestroy();}
+
+  private void toast(String message) {
+    android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show();
+  }
+
+  private void showError(String reason, boolean retry) {
+    final long generation = ++connectionGeneration;
+    retryOnResume = retry;
+    connecting = false;
+    renewing = false;
+    boolean automatic = retry && reconnectAttempt < 8;
+    int delay = Math.min(15, 1 << Math.min(4, reconnectAttempt));
+    String suffix = automatic ? t(" " + delay + " 秒后自动重试。", " Retrying in " + delay + " s.") : "";
+    showScreen("saved", reason + suffix, true);
+    if (automatic) {
+      reconnectAttempt++;
+      root.postDelayed(
+          () -> {
+            if (current(generation) && foregrounded && !connecting && retryOnResume) connect();
+          },
+          delay * 1000L);
+    }
+  }
+
+  private boolean sameOrigin(String value) {
+    return PairLink.sameOrigin(saved.getString("gateway", ""), value);
+  }
+
+  private void showWeb(String gateway) {
+    retryOnResume = false;
+    mode = "web";
+    layout();
+    LinearLayout bar = new LinearLayout(this);
+    bar.setGravity(Gravity.CENTER_VERTICAL);
+    bar.setPadding(dp(15), 0, dp(7), 0);
+    TextView title = new TextView(this);
+    title.setText(saved.getString("name", t("我的电脑", "My PC")));
+    title.setTextSize(13);
+    title.setTextColor(dark ? 0xffc7ccce : 0xff60666b);
+    title.setSingleLine(true);
+    title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+    bar.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+    TextView menu = new TextView(this);
+    menu.setText("•••");
+    menu.setTextColor(foreground);
+    menu.setLetterSpacing(.12f);
+    menu.setTextSize(15);
+    menu.setGravity(Gravity.CENTER);
+    menu.setContentDescription(t("电脑连接设置", "Connection settings"));
+    menu.setOnClickListener(
+        v -> {
+          if (connecting || web == null) return;
+          long generation = connectionGeneration;
+          new AlertDialog.Builder(this)
+              .setTitle(title.getText())
+              .setItems(
+                  new String[] {
+                    t("重新连接", "Reconnect"), t("查看连接入口", "Show gateway"), t("解除手机绑定", "Unpair phone")
+                  },
+                  (dialog, item) -> {
+                    if (!current(generation) || web == null || connecting) return;
+                    if (item == 0) renewSilently(true);
+                    else if (item == 1)
+                      new AlertDialog.Builder(this)
+                          .setTitle(title.getText())
+                          .setMessage(gateway)
+                          .setPositiveButton(t("完成", "Done"), null)
+                          .show();
+                    else confirmUnpair();
+                  })
+              .setNegativeButton(t("取消", "Cancel"), null)
+              .show();
+        });
+    bar.addView(menu, new LinearLayout.LayoutParams(dp(48), dp(40)));
+    title.setOnClickListener(v -> menu.performClick());
+    root.addView(bar);
+    ProgressBar progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+    root.addView(progress, new LinearLayout.LayoutParams(-1, dp(2)));
+    web = new WebView(this);
+    web.setBackgroundColor(background);
+    root.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
+    WebSettings settings = web.getSettings();
+    settings.setJavaScriptEnabled(true);
+    settings.setDomStorageEnabled(true);
+    settings.setAllowFileAccess(false);
+    settings.setAllowContentAccess(true);
+    settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+    settings.setMediaPlaybackRequiresUserGesture(true);
+    CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
+    web.setWebViewClient(
+        new WebViewClient() {
+          @Override
+          public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            if (!currentView(view)) return true;
+            String value = request.getUrl().toString();
+            if ("phone-ui://connection".equals(value)) {
+              if (request.isForMainFrame() && request.hasGesture() && sameOrigin(view.getUrl()))
+                menu.performClick();
+              return true;
+            }
+            if (sameOrigin(value) || "about:blank".equals(value)) return false;
+            if (request.isForMainFrame()
+                && request.hasGesture()
+                && (value.startsWith("https://") || value.startsWith("http://"))) {
+              try {
+                startActivity(new Intent(Intent.ACTION_VIEW, request.getUrl()));
+              } catch (Exception ignored) {
+              }
+            }
+            return true;
+          }
+
+          @Override
+          public void doUpdateVisitedHistory(WebView view, String url, boolean reload) {
+            if (currentView(view)
+                && sameOrigin(url)
+                && "/".equals(Uri.parse(url).getPath())
+                && Uri.parse(url).getQuery() == null)
+              saved.edit().putString("lastUrl", url).apply();
+          }
+
+          @Override
+          public void onPageFinished(WebView view, String url) {
+            if (!currentView(view) || !sameOrigin(url)) return;
+            reconnectAttempt = 0;
+            // Older desktop gateways do not yet ship the mobile stylesheet.
+            try {
+              String css = ConnectionScreen.read(getAssets().open("mobile.css"));
+              String mobile = ConnectionScreen.read(getAssets().open("mobile.js"));
+              view.evaluateJavascript(
+                  "(()=>{if(!document.getElementById('codex-phone-mobile')){const"
+                      + " s=document.createElement('style');s.id='codex-phone-mobile';s.textContent="
+                      + JSONObject.quote(css)
+                      + ";document.head.append(s)}})();"
+                      + mobile
+                      + "\n;window.codexPhoneMenu?.()",
+                  merged -> {
+                    if (currentView(view))
+                      bar.setVisibility("true".equals(merged) ? View.GONE : View.VISIBLE);
+                  });
+            } catch (java.io.IOException ignored) {
+            }
+          }
+
+          @Override
+          public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
+            handler.cancel();
+            if (currentView(view) && sameOrigin(error.getUrl()))
+              showError(
+                  t("证书验证失败，请检查入口地址和手机时间。", "Check the gateway certificate and phone clock."),
+                  false);
+          }
+
+          @Override
+          public void onReceivedError(
+              WebView view, WebResourceRequest request, WebResourceError error) {
+            if (currentView(view) && request.isForMainFrame())
+              showError(friendly(new java.io.IOException()), true);
+          }
+
+          @Override
+          public void onReceivedHttpError(
+              WebView view, WebResourceRequest request, WebResourceResponse response) {
+            if (!currentView(view) || !request.isForMainFrame()) return;
+            int status = response.getStatusCode();
+            if (status >= 400)
+              showError(
+                  status == 401
+                      ? t("正在恢复授权。", "Restoring authorization.")
+                      : readError("desktop_unreachable"),
+                  status == 401 || status >= 500);
+          }
+
+          @Override
+          public boolean onRenderProcessGone(
+              WebView view, android.webkit.RenderProcessGoneDetail detail) {
+            if (view == web)
+              showError(t("手机页面意外退出，正在恢复。", "WebView stopped. Restoring your conversation."), true);
+            return true;
+          }
+        });
+    web.setWebChromeClient(
+        new WebChromeClient() {
+          @Override
+          public void onProgressChanged(WebView view, int value) {
+            if (!currentView(view)) return;
+            progress.setProgress(value);
+            progress.setVisibility(value == 100 ? View.INVISIBLE : View.VISIBLE);
+          }
+
+          @Override
+          public boolean onShowFileChooser(
+              WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+            if (!currentView(view)) return false;
+            if (fileChooser != null) fileChooser.onReceiveValue(null);
+            fileChooser = callback;
+            try {
+              startActivityForResult(params.createIntent(), FILE_REQUEST);
+            } catch (Exception e) {
+              fileChooser = null;
+              return false;
+            }
+            return true;
+          }
+        });
+    String last = saved.getString("lastUrl", "");
+    web.loadUrl(
+        sameOrigin(last) && last.startsWith(gateway + "/#/")
+            ? last
+            : gateway + "/#/device/" + saved.getString("device", ""));
+  }
+
+  private void confirmUnpair() {
+    final long dialogGeneration = connectionGeneration;
+    new AlertDialog.Builder(this)
+        .setTitle(t("解除手机绑定？", "Unpair this phone?"))
+        .setMessage(
+            t(
+                "解除后需要重新使用电脑上的配对码。电脑会话会保留。",
+                "You will need a new pairing code. Desktop conversations are kept."))
+        .setNegativeButton(t("取消", "Cancel"), null)
+        .setPositiveButton(
+            t("解除绑定", "Unpair"),
+            (dialog, which) -> {
+              if (!current(dialogGeneration)) return;
+              final long generation = ++connectionGeneration;
+              final SavedConnection connection = savedConnection();
+              connecting = true;
+              renewing = false;
+              retryOnResume = false;
+              network.execute(
+                  () -> {
+                    try {
+                      if (!current(generation)) return;
+                      PhoneApi.unpair(connection);
+                      whenCurrent(
+                          generation,
+                          () -> {
+                            saved.edit().clear().apply();
+                            CookieManager manager = CookieManager.getInstance();
+                            manager.removeAllCookies(
+                                ok -> {
+                                  if (!current(generation) || network.isShutdown()) return;
+                                  network.execute(
+                                      () -> {
+                                        if (!current(generation)) return;
+                                        manager.flush();
+                                        whenCurrent(generation, () -> showPairing(""));
+                                      });
+                                });
+                          });
+                    } catch (Exception e) {
+                      whenCurrent(
+                          generation,
+                          () -> {
+                            connecting = false;
+                            renewing = false;
+                            new AlertDialog.Builder(this)
+                                .setMessage(
+                                    t(
+                                        "暂时无法通知电脑解除授权，请联网后重试。",
+                                        "Could not notify computer. Reconnect and try again."))
+                                .setPositiveButton(t("知道了", "OK"), null)
+                                .show();
+                          });
+                    }
+                  });
+            })
+        .show();
+  }
+
+  @Override
+  protected void onActivityResult(int request, int result, Intent data) {
+    super.onActivityResult(request, result, data);
+    if (request == SCAN_REQUEST && current(scanGeneration) && screen != null) {
+      if (result == RESULT_OK && data != null) showPairing(data.getStringExtra("pair"));
+      else if (result == RESULT_FIRST_USER) unavailable();
+    }
+    if (request == FILE_REQUEST && fileChooser != null) {
+      fileChooser.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
+      fileChooser = null;
+    }
+  }
+
+  @Override
+  public void onBackPressed() {
+    if (web != null) {
+      WebView target = web;
+      target.evaluateJavascript(
+          "(()=>{const drawer=document.querySelector('.mobile-drawer-backdrop');if(!drawer)return"
+              + " false;drawer.click();return true;})()",
+          closed -> {
+            if (!currentView(target) || "true".equals(closed)) return;
+            if (target.canGoBack()) target.goBack();
+            else super.onBackPressed();
+          });
+    } else if (screen != null && !connecting && ("manual".equals(mode) || "confirm".equals(mode)))
+      showPairing("");
+    else super.onBackPressed();
+  }
+
+  @Override
+  protected void onDestroy() {
+    connectionGeneration++;
+    if (connectivity != null)
+      try {
+        connectivity.unregisterNetworkCallback(networkCallback);
+      } catch (RuntimeException ignored) {
+      }
+    clearViews();
+    network.shutdownNow();
+    super.onDestroy();
+  }
 }

@@ -83,7 +83,7 @@ export async function handleRequest(request, env, upstreamFetch = fetch) {
     return json(
       {
         error: "desktop_not_registered",
-        message: "电脑尚未连接，请先打开电脑上的 ChatGPT。",
+        message: "电脑尚未连接，请从电脑开始菜单打开 Codex Phone。",
       },
       503,
     );

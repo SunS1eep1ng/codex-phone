@@ -1,0 +1,385 @@
+/* Phone layout for the pinned Vue markup. No changes to the desktop layout. */
+.cp-copy {
+  display: none;
+}
+.content-header .cp-connection {
+  display: grid;
+  place-items: center;
+  color: inherit;
+  text-decoration: none;
+  letter-spacing: 1px;
+  width: 38px;
+  height: 40px;
+  flex: none;
+}
+@media (max-width: 767px) {
+  :root {
+    --cp-page: #fff;
+    --cp-ink: #202123;
+    --cp-muted: #63666b;
+    --cp-tint: #f3f3f4;
+    --cp-edge: #e4e4e5;
+    --cp-input: #fff;
+    --cp-active: #141516;
+    --cp-inverse: #fff;
+    --cp-pad: clamp(14px, 4.6vw, 24px);
+    -webkit-text-size-adjust: 100%;
+  }
+  :root.dark {
+    --cp-page: #171819;
+    --cp-ink: #f1f1f2;
+    --cp-muted: #b9babd;
+    --cp-tint: #2c2d2f;
+    --cp-edge: #393a3d;
+    --cp-input: #242527;
+    --cp-active: #f8f8f8;
+    --cp-inverse: #171819;
+  }
+  html body,
+  :root .desktop-layout .desktop-main,
+  html:root .desktop-layout .content-root,
+  :root .content-root .content-header {
+    background: var(--cp-page);
+    color: var(--cp-ink);
+    font-family: system-ui, "Noto Sans CJK SC", sans-serif;
+  }
+  :root .content-root .content-header {
+    padding: 4px 10px;
+    min-height: 50px;
+    border-bottom: 1px solid var(--cp-edge);
+    gap: 6px;
+  }
+  :root .content-header .content-title:not(.is-accent) {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--cp-ink);
+    line-height: 1.35;
+  }
+  :root .content-header .content-leading button {
+    min-height: 40px;
+    min-width: 36px;
+  }
+  .content-header .header-git-trigger-label {
+    display: none;
+  }
+  .content-header .header-git-trigger {
+    min-height: 38px;
+    padding-inline: 8px;
+    border: 0;
+  }
+  .content-header:has(.cp-connection) .header-git-trigger-chevron {
+    display: none;
+  }
+  .content-header .sidebar-thread-controls {
+    gap: 2px;
+  }
+  .content-header .sidebar-thread-controls-icon {
+    width: 20px;
+    height: 20px;
+  }
+  :root
+    .mobile-drawer
+    :is(.sidebar-root, .sidebar-scrollable, .sidebar-settings-area) {
+    background: var(--cp-page);
+  }
+  .mobile-drawer .sidebar-skills-link {
+    min-height: 40px;
+    padding: 6px 12px;
+    gap: 10px;
+  }
+  .mobile-drawer .sidebar-skills-link-icon {
+    height: 24px;
+    width: 24px;
+    border-radius: 8px;
+  }
+  .mobile-drawer .sidebar-skills-link-subtitle {
+    display: none;
+  }
+  :root .mobile-drawer {
+    width: min(88vw, 360px);
+  }
+  :root .mobile-drawer .thread-row {
+    border-radius: 12px;
+    min-height: 44px;
+  }
+  :root .mobile-drawer .thread-main-button {
+    min-height: 42px;
+  }
+  :root .mobile-drawer .thread-row-title {
+    font-size: 15px;
+    line-height: 1.4;
+  }
+  :root .content-body {
+    padding-block: 0 max(10px, env(safe-area-inset-bottom));
+  }
+  :root .content-thread .conversation-list {
+    padding: 16px var(--cp-pad) 12px;
+    gap: 14px;
+    overscroll-behavior-y: contain;
+    scrollbar-width: thin;
+  }
+  .conversation-list .conversation-item {
+    flex-shrink: 0;
+  }
+  .conversation-list .message-body[data-role="assistant"],
+  .conversation-list .message-card[data-role="assistant"] {
+    width: 100%;
+  }
+  .conversation-list
+    :is(
+      .message-card,
+      .message-body,
+      .message-text-flow,
+      .message-list-item-content,
+      .message-code-block,
+      .message-table-wrap
+    ) {
+    max-width: 100%;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .conversation-list .message-text-flow {
+    gap: 12px;
+  }
+  :root
+    .conversation-list
+    :is(
+      .message-text,
+      .message-list-item-text,
+      .message-list,
+      .message-blockquote
+    ) {
+    font-size: 16px;
+    line-height: 1.68;
+    letter-spacing: 0.005em;
+    color: var(--cp-ink);
+    overflow-wrap: anywhere;
+  }
+  :root .conversation-list :is(.message-heading, .message-bold-text) {
+    color: var(--cp-ink);
+    font-weight: 650;
+  }
+  .conversation-list .message-heading {
+    line-height: 1.4;
+    font-size: 18px;
+  }
+  .conversation-list .message-heading-h1 {
+    font-size: 22px;
+  }
+  .conversation-list .message-heading-h2 {
+    font-size: 20px;
+  }
+  .conversation-list .message-text-flow > * + .message-heading {
+    margin-top: 7px;
+  }
+  :root .conversation-list .message-body[data-role="user"] {
+    max-width: min(88%, 520px);
+  }
+  :root .conversation-list .message-card[data-role="user"] {
+    border-radius: 22px;
+    background: var(--cp-tint);
+    padding: 10px 16px;
+    box-shadow: none;
+  }
+  .conversation-list .message-card[data-role="user"] .message-text {
+    line-height: 1.55;
+  }
+  .conversation-list .message-markdown-image {
+    max-width: 100%;
+    border-radius: 14px;
+  }
+  :root .conversation-list .message-inline-code {
+    font:
+      500 0.9em/1.55 ui-monospace,
+      "Roboto Mono",
+      monospace;
+    background: var(--cp-tint);
+    color: inherit;
+    border-radius: 5px;
+    padding: 0.1em 0.3em;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  :root .conversation-list .message-code-block {
+    position: relative;
+    background: #1d2025;
+    color: #f6f7f8;
+    border: 0;
+    border-radius: 15px;
+  }
+  .conversation-list .message-code-block .cp-copy {
+    display: block;
+    position: absolute;
+    right: 4px;
+    top: 0;
+    height: 38px;
+    padding: 0 10px;
+    font: 500 13px/1.4 system-ui;
+    color: #fff;
+    border: none;
+    background: #2b2f35;
+  }
+  .conversation-list
+    .message-code-block:has(.cp-copy)
+    .message-code-pre:first-child {
+    margin-top: 38px;
+  }
+  .conversation-list .message-code-block:has(.cp-copy) .message-code-language {
+    padding-right: 100px;
+  }
+  :root .conversation-list .message-code-language {
+    color: #d7dce3;
+    background: #2b2f35;
+    border: 0;
+    padding: 9px 14px;
+    text-transform: none;
+    letter-spacing: 0;
+    font: 500 13px/1.45 system-ui;
+  }
+  .conversation-list .message-code-pre {
+    padding: 14px;
+    font-size: 13px;
+    line-height: 1.65;
+    white-space: pre;
+    overflow-wrap: normal;
+  }
+  .conversation-list .message-code-pre code.hljs {
+    overflow: visible;
+    min-width: max-content;
+  }
+  .conversation-list :is(.message-table-wrap, .message-code-pre) {
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
+  .conversation-list .message-table {
+    font-size: 14px;
+    line-height: 1.55;
+  }
+  .conversation-list :is(.message-table-cell, .message-table-head-cell) {
+    min-width: 5.5em;
+    padding: 10px 12px;
+  }
+  .conversation-list .message-row .message-toolbar {
+    opacity: 1;
+    gap: 2px;
+  }
+  :root .conversation-list .message-toolbar button {
+    background: transparent;
+    color: var(--cp-muted);
+    border: 0;
+    min-height: 36px;
+    min-width: 38px;
+    padding: 6px;
+    justify-content: center;
+  }
+  .conversation-list .message-toolbar .icon-svg {
+    font-size: 17px;
+    width: 17px;
+    height: 17px;
+  }
+  .conversation-list
+    .message-toolbar
+    :is(.message-copy-label, .message-edit-label, .message-fork-label) {
+    display: none;
+  }
+  .conversation-list
+    .message-toolbar
+    button[data-copied="true"]
+    .message-copy-label {
+    display: inline;
+    font-size: 12px;
+  }
+  :root .conversation-list .message-toolbar button[data-copied="true"] {
+    color: #07967e;
+  }
+  .conversation-list .message-toolbar[data-role="user"] {
+    align-self: flex-end;
+  }
+  .content-root .composer-with-queue {
+    padding-inline: 10px;
+  }
+  :root
+    .thread-composer
+    .thread-composer-shell:not(.thread-composer-shell--drag-active) {
+    background: var(--cp-input);
+    border-color: var(--cp-edge);
+    padding: 9px 10px 8px;
+    box-shadow:
+      0 2px 12px #0000000d,
+      0 1px 2px #00000008;
+  }
+  .thread-composer
+    .thread-composer-shell:not(.thread-composer-shell--no-top-radius) {
+    border-radius: 26px;
+  }
+  .thread-composer .thread-composer-input {
+    padding-left: 7px;
+    font-size: 16px;
+    line-height: 1.45;
+  }
+  .thread-composer
+    .thread-composer-input-wrap:not(.thread-composer-input-wrap--expanded)
+    .thread-composer-input {
+    max-height: min(26vh, 160px);
+  }
+  .thread-composer .thread-composer-controls {
+    margin-top: 3px;
+    gap: 6px;
+  }
+  /* The authenticated gateway does not expose the upstream dictation API. */
+  .thread-composer .thread-composer-actions .thread-composer-mic {
+    display: none;
+  }
+  .thread-composer
+    .thread-composer-actions:not(.thread-composer-actions--recording) {
+    flex-shrink: 0;
+    gap: 6px;
+  }
+  .thread-composer
+    .thread-composer-controls
+    :is(
+      .thread-composer-submit,
+      .thread-composer-stop,
+      .thread-composer-attach-trigger
+    ) {
+    width: 40px;
+    height: 40px;
+  }
+  :root
+    .thread-composer
+    .thread-composer-submit:enabled:not(.thread-composer-submit--queue) {
+    background: var(--cp-active);
+    color: var(--cp-inverse);
+  }
+  .thread-composer .thread-composer-control .composer-dropdown-trigger {
+    min-height: 38px;
+    font-size: 13px;
+  }
+  .thread-composer .thread-composer-control .composer-dropdown-value {
+    min-width: 0;
+  }
+  .thread-composer .thread-composer-attach-menu {
+    max-width: calc(100vw - 40px);
+    max-height: 60vh;
+    overflow-y: auto;
+  }
+  #codex-phone-recovery-notice {
+    max-height: min(35vh, 240px);
+    overflow-y: auto;
+  }
+  @media (max-height: 480px) {
+    :root .content-root .content-header {
+      min-height: 40px;
+      padding-block: 0;
+    }
+    .content-root .content-grid {
+      gap: 5px;
+    }
+    .thread-composer .thread-composer-shell {
+      padding-block: 4px;
+    }
+    .thread-composer .thread-composer-actions {
+      gap: 3px;
+    }
+  }
+}

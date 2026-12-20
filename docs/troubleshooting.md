@@ -23,6 +23,8 @@ The recovery notice never resends a prompt. If a write result is uncertain, chec
 | `phone_not_authorized` | Expired/revoked phone credential or invalid session. App renews sessions from its Keystore credential; if revoked/expired, pair again. |
 | Old conversation shows no history | Verify canonical history with opt-in native acceptance; use the full native history path, not renderer cache alone. |
 | Phone works on Wi-Fi only | Test fixed HTTPS endpoint over mobile data. Check the user's network, not only the PC's loopback server. |
+| Browser works but app reports connection closed | Tap **Test connection without pairing**. Check per-app VPN routing for the installed Codex Phone package. Different package IDs can have separate rules. |
+| Camera permission denied or scanning fails | Use the pairing QR, skip any APK download QR. Pasting the link or typing the origin and code works without camera permission. |
 | Worker health works but UI fails | Health proves Worker reachability only. Check registration and `/phone-api/info`, then doctor and phone pairing. |
 | Multiple app versions after Store update | Reuse an official running instance even if a newer package is registered; upgrade on the next normal exit. |
 | WebView errors on an old Android | Update the system WebView. No Google services are required, but a modern browser engine is. |

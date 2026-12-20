@@ -53,7 +53,7 @@ node scripts/manage.mjs doctor --json
 
 1. 下载本仓库 release 的签名 APK 并核验 SHA-256。通用 APK 不预设地址；API 26 只是安装下限，仍需要现代 WebView。
 2. 执行 `pair --open`，只轮换当前安装的一次性配对码。配对页和 JSON 含敏感信息，不得提交或发到 issue。
-3. 用户安装 APK，输入入口与配对码，或粘贴 `codexphone-public://pair` 链接。
+3. 新版 APK 直接扫码，核对地址后确认。也可粘贴 HTTPS 格式的 `quickLink`，或手动输入地址与码。v0.1.0 使用手动输入或旧版 `pairingLink`。两种链接都需保密。`pair --open` 同时会启动恢复守护。
 4. 在已有原生会话发无副作用测试消息，电脑核对同一 ID 和回复。
 5. APK 重开免密、移动数据访问、无害操作触发的权限审批分别验收。
 6. 在隔离测试部署内重启它自己的隧道，确认固定地址和已存授权恢复；不要重启其他部署来测试。

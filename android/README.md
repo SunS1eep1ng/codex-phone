@@ -4,7 +4,9 @@ Users download a signed APK from GitHub Releases. No Google services or Android 
 
 用户直接下载 release 的签名 APK，无需 Google 服务或构建工具。最低 API 26、target 35，需现代系统 WebView。公开版和开发版独立包名／配对 scheme，入口留空，不覆盖早期私人原型。
 
-Build prerequisites: JDK 17+, Android SDK platform android-35, build-tools 35.0.0. Set `JAVA_HOME` and `ANDROID_SDK_ROOT` (`ANDROID_HOME` accepted). Tools/platform paths can be provided explicitly for a nonstandard SDK layout.
+Build prerequisites: JDK 17+, Android SDK platform android-35, build-tools 35.0.0. Set `JAVA_HOME` and `ANDROID_SDK_ROOT` (`ANDROID_HOME` accepted). Tools/platform paths can be provided explicitly for a nonstandard SDK layout. The build checks the pinned SHA-256 of ZXing Core from Maven Central and runs the pairing/parser JVM tests for the public app. No Google services are needed to scan. Camera access is requested only after tapping Scan. The onboarding WebView uses local HTML with network access disabled. Chat opens in a separate authenticated WebView.
+
+扫码用的 ZXing Core 由构建脚本下载并按 `upstream.lock.json` 校验。公开包构建时会运行配对和解码的 JVM 测试。只有主动点扫码时才申请相机权限，预览帧在本机解码。配对界面使用禁止联网的本地 WebView，认证成功后另开会话 WebView。
 
 ```powershell
 npm run build:android

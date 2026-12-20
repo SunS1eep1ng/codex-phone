@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="zh">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Codex Phone</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        --bg: #fff;
+        --ink: #18191b;
+        --muted: #62666b;
+        --line: #dedfe1;
+        --subtle: #f4f5f5;
+        --accent: #007862;
+        --err: #a43821;
+        color-scheme: light;
+      }
+      :root.dark {
+        --bg: #171819;
+        --ink: #f4f4f5;
+        --muted: #b5b6bb;
+        --line: #383b3f;
+        --subtle: #252729;
+        --accent: #74dfc2;
+        --err: #ffb4a2;
+        color-scheme: dark;
+      }
+      [hidden],
+      html[lang="zh"] [lang="en"],
+      html[lang="en"] [lang="zh"] {
+        display: none !important;
+      }
+      body {
+        background: var(--bg);
+        color: var(--ink);
+        margin: 0;
+        font:
+          16px/1.55 system-ui,
+          sans-serif;
+        -webkit-text-size-adjust: 100%;
+        -webkit-tap-highlight-color: transparent;
+      }
+      main {
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        margin: auto;
+        max-width: 490px;
+        padding: 18px clamp(20px, 6vw, 32px) 20px;
+      }
+      header {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        letter-spacing: -0.3px;
+        font-weight: 650;
+        font-size: 17px;
+      }
+      header svg {
+        border-radius: 10px;
+        background: #103a38;
+        color: #76f6cf;
+        padding: 7px;
+        width: 34px;
+        height: 34px;
+      }
+      h1 {
+        font-size: 29px;
+        line-height: 1.23;
+        letter-spacing: -0.75px;
+        margin: 0 0 12px;
+        font-weight: 680;
+      }
+      p {
+        margin: 0;
+        color: var(--muted);
+        overflow-wrap: anywhere;
+      }
+      section {
+        margin: auto 0;
+        padding: 30px 0;
+      }
+      a {
+        color: inherit;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 9px;
+        font-size: 16px;
+        font-weight: 600;
+        min-height: 52px;
+        padding: 10px 15px;
+        border-radius: 28px;
+        text-decoration: none;
+        border: 1px solid var(--line);
+        text-align: center;
+      }
+      a:active {
+        opacity: 0.65;
+      }
+      a.primary {
+        background: var(--ink);
+        color: var(--bg);
+        border: none;
+      }
+      a.plain {
+        border: 0;
+        font-size: 14px;
+        min-height: 44px;
+        color: var(--muted);
+        padding: 10px 6px;
+      }
+      a svg {
+        width: 21px;
+        height: 21px;
+        flex-shrink: 0;
+      }
+      a + a {
+        margin-top: 10px;
+      }
+      .actions {
+        margin-top: 28px;
+      }
+      footer {
+        font-size: 13px;
+        color: var(--muted);
+        line-height: 1.6;
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+      }
+      footer svg {
+        width: 17px;
+        height: 17px;
+        margin-top: 2px;
+        flex-shrink: 0;
+      }
+      #scene {
+        width: 204px;
+        display: block;
+        margin: 0 auto 38px;
+      }
+      #manual label {
+        display: block;
+        font-size: 14px;
+        font-weight: 550;
+        margin-top: 20px;
+      }
+      input {
+        margin-top: 7px;
+        width: 100%;
+        border-radius: 16px;
+        border: 1px solid var(--line);
+        background: var(--bg);
+        color: var(--ink);
+        font: 16px/1.5 system-ui;
+        padding: 13px 14px;
+        outline: none;
+      }
+      input:focus {
+        border-color: var(--accent);
+        box-shadow: 0 0 0 1px var(--accent);
+      }
+      #code {
+        font: 500 24px/1.2 monospace;
+        letter-spacing: 0.19em;
+        font-variant-numeric: tabular-nums;
+      }
+      #code::placeholder {
+        font: 16px/1.5 system-ui;
+        letter-spacing: 0;
+      }
+      #origin {
+        overflow-wrap: anywhere;
+        font-size: 17px;
+        margin-top: 16px;
+        background: var(--subtle);
+        padding: 16px;
+        border-radius: 15px;
+      }
+      #notice {
+        font-size: 14px;
+        color: var(--err);
+        margin-top: 14px;
+        line-height: 1.6;
+      }
+      #notice:empty {
+        display: none;
+      }
+      #notice.busy {
+        color: var(--muted);
+      }
+      #saved {
+        text-align: center;
+      }
+      #saved p {
+        font-size: 15px;
+      }
+      #saved h1 {
+        font-size: 24px;
+        overflow-wrap: anywhere;
+      }
+      #symbol {
+        margin: 0 auto 26px;
+        color: var(--accent);
+        width: 66px;
+        height: 66px;
+        border-radius: 22px;
+        background: var(--subtle);
+        display: grid;
+        place-items: center;
+      }
+      #symbol svg {
+        width: 34px;
+        height: 34px;
+      }
+      #dots {
+        display: flex;
+        justify-content: center;
+        gap: 6px;
+        margin: 22px 0;
+      }
+      #dots i {
+        display: block;
+        border-radius: 50%;
+        width: 7px;
+        height: 7px;
+        background: var(--accent);
+        animation: pulse 1.2s infinite alternate;
+      }
+      #dots i:nth-child(2) {
+        animation-delay: 0.25s;
+      }
+      #dots i:nth-child(3) {
+        animation-delay: 0.5s;
+      }
+      @keyframes pulse {
+        from {
+          opacity: 0.15;
+        }
+        to {
+          opacity: 1;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #dots i {
+          animation: none;
+        }
+      }
+      @media (max-height: 670px) {
+        #scene {
+          width: 142px;
+          margin-bottom: 26px;
+        }
+        section {
+          padding: 24px 0;
+        }
+        .actions {
+          margin-top: 18px;
+        }
+      }
+      @media (max-height: 480px) {
+        #scene,
+        footer {
+          display: none;
+        }
+        section {
+          padding: 14px 0;
+        }
+      }
+      body.pending a {
+        pointer-events: none;
+        opacity: 0.55;
+      }
+    </style>
+  </head>
+  <body style="visibility: hidden">
+    <main>
+      <header>
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.4"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M7 6l-6 6 6 6M17 6l6 6-6 6M14 4l-4 16" /></svg
+        >Codex Phone
+      </header>
+      <section id="pair">
+        <div id="intro">
+          <svg
+            id="scene"
+            viewBox="0 0 204 124"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.4"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <circle
+              cx="103"
+              cy="61"
+              r="59"
+              fill="var(--subtle)"
+              stroke="none"
+            />
+            <rect
+              x="7"
+              y="18"
+              width="126"
+              height="81"
+              rx="10"
+              fill="var(--bg)"
+            />
+            <path d="M60 99v11m19-11v11m-34 0h48" />
+            <path
+              d="M22 34h34M22 45h63M22 53h45M22 72h27"
+              stroke="var(--line)"
+              stroke-width="5"
+            />
+            <rect
+              x="146"
+              y="36"
+              width="51"
+              height="83"
+              rx="10"
+              fill="var(--bg)"
+            />
+            <path d="M167 43h9m-9 69h9" />
+            <path d="M92 70h61" stroke="var(--accent)" stroke-dasharray="2 6" />
+            <rect
+              x="96"
+              y="53"
+              width="34"
+              height="34"
+              rx="11"
+              fill="var(--accent)"
+              stroke="none"
+            />
+            <path d="m105 70 5 5 11-11" stroke="var(--bg)" stroke-width="3" />
+            <path
+              d="M157 61h16m-16 8h26m-26 8h18"
+              stroke="var(--line)"
+              stroke-width="4"
+            />
+          </svg>
+          <h1 data-en="Connect your computer">连接你的电脑</h1>
+          <p
+            data-en="Open Codex Phone Pair from the Windows Start menu. Scan once to pick up your conversations here."
+          >
+            在电脑开始菜单打开 Codex Phone
+            Pair。首次扫码后，随时打开手机就能接着聊。
+          </p>
+          <div class="actions">
+            <a class="primary" href="phone-ui://scan"
+              ><svg
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                stroke-width="2"
+                fill="none"
+                stroke-linecap="round"
+              >
+                <path
+                  d="M3 8V5q0-2 2-2h3m8 0h3q2 0 2 2v3M3 16v3q0 2 2 2h3m8 0h3q2 0 2-2v-3M4 12h16"
+                /></svg
+              ><span data-en="Scan QR code">扫码连接</span></a
+            >
+            <a href="phone-ui://paste" data-en="Paste pairing link"
+              >粘贴配对链接</a
+            >
+            <a
+              class="plain"
+              href="phone-ui://manual"
+              data-en="Enter address and code"
+              >手动输入地址和配对码</a
+            >
+          </div>
+        </div>
+        <div id="manual" hidden>
+          <h1 data-en="Enter pairing details">手动连接</h1>
+          <p data-en="Use the address and 8-digit code on your PC.">
+            填写电脑配对页上的入口地址和 8 位配对码。
+          </p>
+          <label
+            ><span data-en="Gateway address">入口地址</span
+            ><input
+              id="gateway"
+              type="url"
+              autocapitalize="off"
+              spellcheck="false"
+              autocomplete="off"
+              placeholder="https://…"
+              maxlength="512"
+          /></label>
+          <label
+            ><span data-en="Pairing code">配对码</span
+            ><input
+              id="code"
+              inputmode="numeric"
+              autocomplete="off"
+              placeholder="0000 0000"
+              maxlength="9"
+              enterkeyhint="done"
+          /></label>
+        </div>
+        <div id="confirm" hidden>
+          <h1 data-en="Connect to this computer?">连接这台电脑？</h1>
+          <p data-en="Make sure this address matches the one on your computer.">
+            请核对下方地址与电脑配对页一致。
+          </p>
+          <div id="origin"></div>
+        </div>
+        <div id="submit" class="actions" hidden>
+          <a class="primary" href="phone-ui://pair" data-en="Pair and connect"
+            >确认连接</a
+          >
+          <a
+            href="phone-ui://check"
+            class="plain"
+            data-en="Test connection without pairing"
+            >仅检测连接</a
+          >
+          <a href="phone-ui://home" class="plain" data-en="Back">返回</a>
+        </div>
+        <p id="notice" role="status"></p>
+        <a
+          id="cancel"
+          href="phone-ui://cancel"
+          class="plain"
+          hidden
+          data-en="Return to saved computer"
+          >返回已配对的电脑</a
+        >
+      </section>
+      <section id="saved" hidden>
+        <div id="symbol">
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+          >
+            <rect x="2" y="3" rx="3" width="20" height="14" />
+            <path d="M12 17v4M7 21h10" />
+          </svg>
+        </div>
+        <h1 id="name"></h1>
+        <p id="detail" role="status"></p>
+        <div id="dots"><i></i><i></i><i></i></div>
+        <div id="retry" class="actions" hidden>
+          <a href="phone-ui://retry" class="primary" data-en="Retry now"
+            >立即重试</a
+          >
+          <a href="phone-ui://home" class="plain" data-en="Pair again"
+            >重新配对</a
+          >
+        </div>
+      </section>
+      <footer>
+        <svg
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          stroke-width="2"
+          fill="none"
+        >
+          <rect x="4" y="10" width="16" height="12" rx="3" />
+          <path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v3" /></svg
+        ><span
+          data-en="Tasks run in Codex on your PC. Keep it awake and online."
+          >任务由电脑上的 Codex 执行。使用时请让电脑保持开机联网。</span
+        >
+      </footer>
+    </main>
+    <script>
+      const el = (id) => document.getElementById(id);
+      function render(s) {
+        document.body.style.visibility = "visible";
+        document.documentElement.classList.toggle("dark", s.dark);
+        document.documentElement.lang = s.zh ? "zh" : "en";
+        if (!s.zh)
+          document
+            .querySelectorAll("[data-en]")
+            .forEach((e) => (e.textContent = e.dataset.en));
+        const saved = s.mode === "saved",
+          manual = s.mode === "manual",
+          confirm = s.mode === "confirm";
+        el("pair").hidden = saved;
+        el("saved").hidden = !saved;
+        el("intro").hidden = manual || confirm;
+        el("manual").hidden = !manual;
+        el("confirm").hidden = !confirm;
+        el("submit").hidden = !(manual || confirm);
+        el("cancel").hidden = !s.bound;
+        el("gateway").value = s.gateway || "";
+        el("code").value = s.code || "";
+        el("origin").textContent = s.gateway || "";
+        el("name").textContent = s.name || "";
+        statusText(s.text || "", false, s.error);
+      }
+      function statusText(text, busy, error) {
+        document.body.classList.toggle("pending", busy);
+        el("gateway").disabled = el("code").disabled = busy;
+        el("notice").classList.toggle("busy", busy || !error);
+        el("notice").textContent = el("detail").textContent = text;
+        el("retry").hidden = !error;
+        el("dots").hidden = !!error;
+      }
+      el("code").addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !el("code").disabled)
+          location.href = "phone-ui://pair";
+      });
+    </script>
+  </body>
+</html>

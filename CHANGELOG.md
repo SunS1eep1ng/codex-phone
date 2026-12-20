@@ -2,6 +2,10 @@
 
 ## 0.1.1 — local recovery candidate / 本地恢复修复候选
 
+- Scan the locally generated QR in Android, confirm the HTTPS gateway and open native threads. Optional reachability checks preserve the pairing code. Older manual codes and pairing links remain supported.
+- Add a narrow-screen conversation layout, copyable code blocks, per-app VPN guidance, network-triggered recovery and draft protection for uploaded attachment previews.
+- 安卓端支持扫码配对、入口检测、应用分流提示和网络恢复重试。手机界面增加会话侧栏、独立横滑的代码与表格、代码复制和附件草稿保护。
+
 - Preserve shared native connections after ordinary RPC rejections; fence old renderer generations and cancel in-progress connections on stop.
 - Support the Desktop-owned manager service used by Desktop 26.1027, retaining the existing native session and forwarding its RPC, notifications and approvals. Discover loaded modules through CDP instead of assuming an entry-script import layout.
 - Bound Agent queue/response memory, serialize chunks with send callbacks, and expose authenticated reconnect/resync state. Unknown write outcomes are never automatically replayed.

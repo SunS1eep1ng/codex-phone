@@ -320,6 +320,11 @@ export async function serve(config, dir, dependencies = {}) {
       recovery,
       acknowledgeOperation: (id) => journal.acknowledge(id),
       staticAssets: {
+        "/phone-mobile.css": {
+          path: join(root, "dist/upstream/dist/phone-mobile.css"),
+          type: "text/css; charset=utf-8",
+          cacheable: true,
+        },
         "/phone-recovery.js": {
           path: join(root, "dist/upstream/dist/phone-recovery.js"),
           cacheable: true,

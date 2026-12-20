@@ -85,10 +85,14 @@ If Codex is already running without the local bridge interface, exit it normally
 On Android:
 
 1. Download and install the signed APK from [Releases](https://github.com/SunS1eep1ng/codex-phone/releases). SHA-256 checksums are included with each release.
-2. Paste the pairing link, or enter the gateway address and 8-digit code shown on your computer. The private code is single-use and expires after 10 minutes.
+2. Use the page opened by `pair --open` or launch **Codex Phone Pair** from Start. Tap **Scan QR code** in the new Android app, scan the code and confirm the address. You can also paste the pairing link or enter the gateway and 8-digit code. The code expires in 10 minutes and works once.
 3. Open an existing conversation and send a message. Check the same reply on Desktop, then try closing/reopening the app and connecting over mobile data.
 
 Your phone is now your pocket entry to the conversations on that computer.
+
+**Scanning on main requires the new Android build.** With v0.1.0, enter the address and code manually. The new phone layout opens your desktop conversation list on first connection, then returns to the last thread. Tap **•••** to see the gateway, reconnect or unpair. Copy code directly from a reply and swipe across long lines or wide tables without shifting the conversation.
+
+If your VPN routes selected apps, add Codex Phone to its list. **Test connection without pairing** checks the gateway identity and leaves the one-time code unused.
 
 ## Daily use and recovery
 

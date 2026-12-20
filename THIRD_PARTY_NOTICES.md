@@ -38,6 +38,9 @@ SOFTWARE.
 
 ## Other dependencies
 
+- QR Code Generator for JavaScript (`qrcode-generator` 2.0.4) © 2009 Kazuhiko Arase, MIT. The MIT terms reproduced above apply with this copyright notice. Used for offline SVG generation.
+- ZXing Core 3.5.4, The ZXing Authors, [Apache License 2.0](licenses/Apache-2.0.txt). The Android build verifies the Maven artifact pinned in `upstream.lock.json` and includes the license in the APK.
+
 Node dependencies, including Express (MIT), ws (MIT), Commander (MIT), esbuild (MIT), highlight.js (BSD-3-Clause), Firebase (Apache-2.0), Wrangler (MIT/Apache-2.0), and their transitive dependencies retain their own notices. Pinned resolved versions/integrity values are in package-lock.json. The upstream web archive contains its original third-party assets. cloudflared is separately downloaded from Cloudflare's official release (Apache-2.0), checksum/version pinned in upstream.lock.json. Android SDK/JDK are build prerequisites, not redistributed by this source repository.
 
 OpenAI Codex Desktop, its login data and extracted application JavaScript are not redistributed. Product names identify interoperability and do not imply endorsement.
