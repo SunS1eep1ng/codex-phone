@@ -47,10 +47,14 @@ const run = (p, values) =>
     windowsHide: true,
     env: { ...process.env, JAVA_HOME: jdk },
   });
-const zxing = await downloadVerified(
-  lock.android.zxing,
-  join(root, ".cache/zxing-core-3.5.4.jar"),
-);
+const zxingAsset = lock.android.zxing;
+const zxingCache = join(root, ".cache/zxing-core-3.5.4.jar");
+const zxing = await downloadVerified(zxingAsset, zxingCache).catch((error) => {
+  // Shared CI addresses can hit Maven Central rate limits. Only retry HTTP
+  // download failures, and verify the mirror against the very same digest.
+  if (error.code !== 22 || !zxingAsset.mirror) throw error;
+  return downloadVerified({ ...zxingAsset, url: zxingAsset.mirror }, zxingCache);
+});
 const assets = join(destination, "assets");
 await mkdir(assets, { recursive: true });
 await copyFile(
