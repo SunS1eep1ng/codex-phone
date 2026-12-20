@@ -448,7 +448,7 @@ test(
   windowsOnly,
   async (t) => {
     const f = await fixture(t, { managed: true });
-    // WScript.Shell checks the target executable. Build an actual panel in this
+    // Windows checks the target executable. Build an actual panel in this
     // isolated fixture if the checkout hasn't been built. Never launch it.
     const project = fileURLToPath(new URL("../", import.meta.url));
     f.panel = join(project, "build/RemoteVibe.exe");
@@ -484,10 +484,10 @@ test(
       const path = "'" + folder.replaceAll("'", "''") + "'";
       return JSON.parse(
         await powershell(`
-      $shell=New-Object -ComObject WScript.Shell
+      Add-Type -LiteralPath '${join(project, "windows/Shortcut.cs").replaceAll("'", "''")}'
       $links=@{}
       Get-ChildItem -LiteralPath ${path} -Filter '*.lnk' | ForEach-Object {
-        $link=$shell.CreateShortcut($_.FullName)
+        $link=[RemoteVibe.Shortcut]::new($_.FullName)
         $links[$_.BaseName]=@{target=$link.TargetPath;args=$link.Arguments}
       }
       ConvertTo-Json -InputObject $links -Depth 4 -Compress

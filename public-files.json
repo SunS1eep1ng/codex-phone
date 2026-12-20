@@ -107,6 +107,7 @@
     "windows/Adapter.cs",
     "windows/Brand.cs",
     "windows/Main.xaml",
-    "windows/Panel.cs"
+    "windows/Panel.cs",
+    "windows/Shortcut.cs"
   ]
 }

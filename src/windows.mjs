@@ -171,7 +171,7 @@ async function manageShortcuts(mode, root, dir, options) {
     ...["start", "pair"].map((action) => ({
       name: action === "start" ? "Codex Phone" : "Codex Phone Pair",
       action,
-      target: "wscript.exe",
+      target: join(process.env.SystemRoot, "System32", "wscript.exe"),
       args: `"${join(root, "scripts", "launch.vbs")}" "${root}" "${dir}" ${action} "${process.execPath}"`,
     })),
     {
@@ -190,7 +190,7 @@ async function manageShortcuts(mode, root, dir, options) {
     $entries=ConvertFrom-Json ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${encoded}')))
     $state=[regex]::Escape(${quote(dir)})
     $description='codex-phone managed companion'
-    $shell=New-Object -ComObject WScript.Shell
+    Add-Type -LiteralPath ${quote(join(import.meta.dirname, "../windows/Shortcut.cs"))}
     if ($mode -in @('create','activate')) {[IO.Directory]::CreateDirectory($folder)|Out-Null}
     if (!(Test-Path -LiteralPath $folder)) {return}
     if ((Get-Item -LiteralPath $folder -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
@@ -205,7 +205,7 @@ async function manageShortcuts(mode, root, dir, options) {
         if ($mode -in @('remove','restore')) {continue}
         throw 'UNSAFE_SHORTCUT_PATH'
       }
-      $link=$shell.CreateShortcut($file)
+      $link=[RemoteVibe.Shortcut]::new($file)
       if ($exists) {
         $owned=$link.Description -eq $description
         if ($entry.action -eq 'panel') {
