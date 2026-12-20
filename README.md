@@ -18,6 +18,12 @@ Windows 11 x64 · Android 8.0+ with a modern WebView · Self-hosted · MIT
 2. **On Android**, pair once using **配对手机** (Pair phone) on the PC and **扫码连接** (Scan QR) on the phone. Reopen the app to keep going over Wi-Fi or mobile data.
 3. **Back at your desk**, open the same conversation in Codex and review what changed.
 
+### Browse the images in a conversation
+
+On Android, open a conversation and tap **••• → All images**. Generated images and uploaded references appear newest first, with up to two transfers at a time. Tap a thumbnail to open the original, then tap again to zoom. Reopening the gallery reuses cached images. Tap **Retry** after an interruption to fill in the gaps.
+
+Android keeps up to 512 MiB of encrypted images in private app storage and evicts the least recently used copies first. **••• → Clear image cache** frees space while preserving originals on your PC. Opening a conversation still requires a connection to your PC.
+
 ### See the connection at a glance
 
 The Windows panel checks native conversation access and the public relay separately. The tray dot turns green after verification, amber while connecting or when action is needed, and gray when paused. The device count shows saved authorizations. A phone can be authorized while offline. Remote access covers Codex conversations and supported approvals. Your keyboard, mouse and screen stay local.

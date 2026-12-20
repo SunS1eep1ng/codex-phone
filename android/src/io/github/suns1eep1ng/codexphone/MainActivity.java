@@ -21,6 +21,8 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
 import android.webkit.CookieManager;
+import android.webkit.ServiceWorkerClient;
+import android.webkit.ServiceWorkerController;
 import android.webkit.SslErrorHandler;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -36,8 +38,10 @@ import android.widget.TextView;
 import io.github.suns1eep1ng.codexphone.PhoneApi.ApiException;
 import io.github.suns1eep1ng.codexphone.PhoneApi.ApiResult;
 import io.github.suns1eep1ng.codexphone.PhoneApi.SavedConnection;
+import java.io.File;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import javax.crypto.SecretKey;
 import org.json.JSONObject;
 
 public class MainActivity extends Activity {
@@ -79,6 +83,10 @@ public class MainActivity extends Activity {
         }
       };
   private WebView web;
+  private volatile ImageSession images;
+  private SecretKey imageKey;
+  private String imageCookie;
+  private File imageDirectory;
   private WebView pendingBack;
   private ValueCallback<Uri[]> fileChooser;
   private boolean connecting = false, renewing = false;
@@ -135,6 +143,7 @@ public class MainActivity extends Activity {
               android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::onBackPressed);
     }
     saved = getSharedPreferences("connection", MODE_PRIVATE);
+    imageDirectory = new File(getNoBackupFilesDir(), "vibe-images-v1");
     if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
     dark =
         (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
@@ -235,6 +244,11 @@ public class MainActivity extends Activity {
       fileChooser = null;
     }
     WebView old = web;
+    if (images != null) {
+      images.close();
+      images = null;
+      ServiceWorkerController.getInstance().setServiceWorkerClient(null);
+    }
     web = null;
     pendingBack = null;
     if (root != null) root.removeAllViews();
@@ -463,6 +477,7 @@ public class MainActivity extends Activity {
             final String encrypted = PhoneApi.encrypt(linked.body.getString("credential")),
                 phone = linked.body.getString("phoneId"),
                 name = linked.body.getString("deviceName");
+            discardImages();
             installCookie(
                 gateway,
                 linked.cookie,
@@ -516,6 +531,7 @@ public class MainActivity extends Activity {
                 () -> showWeb(connection.gateway),
                 () -> showError(cookieError(), false));
           } catch (Exception e) {
+            if (current(generation) && permanent(e)) discardImages();
             whenCurrent(
                 generation,
                 () ->
@@ -561,9 +577,13 @@ public class MainActivity extends Activity {
                         whenCurrent(generation, failed);
                         return;
                       }
+                      SecretKey mediaKey = ImageSession.openKey(saved);
                       whenCurrent(
                           generation,
                           () -> {
+                            imageKey = mediaKey;
+                            imageCookie = cookie.split(";", 2)[0];
+                            if (images != null) images.renew(imageCookie);
                             connecting = false;
                             renewing = false;
                             lastAuth = SystemClock.elapsedRealtime();
@@ -617,11 +637,16 @@ public class MainActivity extends Activity {
                   toast(cookieError());
                 });
           } catch (Exception e) {
+            if (current(generation) && permanent(e)) discardImages();
             whenCurrent(
                 generation,
                 () -> {
                   renewing = false;
-                  if (requested || permanent(e)) toast(friendly(e));
+                  if (permanent(e)) {
+                    showError(friendly(e), false);
+                    return;
+                  }
+                  if (requested) toast(friendly(e));
                   notifyRecovery(false);
                 });
           }
@@ -655,6 +680,13 @@ public class MainActivity extends Activity {
     return PairLink.sameOrigin(saved.getString("gateway", ""), value);
   }
 
+  private void discardImages() {
+    ImageSession old = images;
+    if (old != null) old.close();
+    saved.edit().remove("image-key").apply();
+    ImageStore.clearFiles(imageDirectory);
+  }
+
   private void showWeb(String gateway) {
     retryOnResume = false;
     mode = "web";
@@ -684,17 +716,29 @@ public class MainActivity extends Activity {
               .setTitle(title.getText())
               .setItems(
                   new String[] {
-                    t("重新连接", "Reconnect"), t("查看连接入口", "Show gateway"), t("解除手机绑定", "Unpair phone")
+                    t("全部图片", "All images"),
+                    t("重新连接", "Reconnect"),
+                    t("查看连接入口", "Show gateway"),
+                    t("清除图片缓存", "Clear image cache"),
+                    t("解除手机绑定", "Unpair phone")
                   },
                   (dialog, item) -> {
                     if (!current(generation) || web == null || connecting) return;
-                    if (item == 0) renewSilently(true);
-                    else if (item == 1)
+                    if (item == 0)
+                      web.evaluateJavascript(
+                          WebCommands.pictures(JSONObject.quote(gateway)),
+                          opened -> {
+                            if (current(generation) && !"true".equals(opened))
+                              toast(t("请先打开一条会话", "Open a conversation first"));
+                          });
+                    else if (item == 1) renewSilently(true);
+                    else if (item == 2)
                       new AlertDialog.Builder(this)
                           .setTitle(title.getText())
                           .setMessage(gateway)
                           .setPositiveButton(t("完成", "Done"), null)
                           .show();
+                    else if (item == 3) confirmClearImages();
                     else confirmUnpair();
                   })
               .setNegativeButton(t("取消", "Cancel"), null)
@@ -716,8 +760,31 @@ public class MainActivity extends Activity {
     settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
     settings.setMediaPlaybackRequiresUserGesture(true);
     CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
+    final long mediaGeneration = connectionGeneration;
+    final ImageSession session =
+        new ImageSession(
+            imageDirectory,
+            savedConnection(),
+            imageKey,
+            imageCookie,
+            () -> whenCurrent(mediaGeneration, () -> renewSilently(false)));
+    images = session;
+    ServiceWorkerController.getInstance()
+        .setServiceWorkerClient(
+            new ServiceWorkerClient() {
+              @Override
+              public WebResourceResponse shouldInterceptRequest(WebResourceRequest request) {
+                return images == session ? session.intercept(request) : null;
+              }
+            });
     web.setWebViewClient(
         new WebViewClient() {
+          @Override
+          public WebResourceResponse shouldInterceptRequest(
+              WebView view, WebResourceRequest request) {
+            return images == session ? session.intercept(request) : null;
+          }
+
           // Restrict the cached command to this WebView and its paired origin.
           private String installScript;
           private long pageGeneration;
@@ -801,8 +868,16 @@ public class MainActivity extends Activity {
           @Override
           public void onReceivedHttpError(
               WebView view, WebResourceRequest request, WebResourceResponse response) {
-            if (!currentView(view) || !request.isForMainFrame()) return;
+            if (!currentView(view)) return;
             int status = response.getStatusCode();
+            if (!request.isForMainFrame()) {
+              if (status == 401
+                  && sameOrigin(request.getUrl().toString())
+                  && (request.getUrl().getPath().startsWith("/codex-api/")
+                      || request.getUrl().getPath().startsWith("/phone-api/")))
+                renewSilently(false);
+              return;
+            }
             if (status >= 400)
               showError(
                   status == 401
@@ -850,6 +925,38 @@ public class MainActivity extends Activity {
             : gateway + "/#/device/" + saved.getString("device", ""));
   }
 
+  private void confirmClearImages() {
+    final ImageSession session = images;
+    final WebView current = web;
+    new AlertDialog.Builder(this)
+        .setTitle(t("清除图片缓存？", "Clear image cache?"))
+        .setMessage(
+            t(
+                "仅删除手机上保存的图片副本。电脑原图和会话都会保留。",
+                "Remove local copies on this phone. Originals and conversations stay on the"
+                    + " computer."))
+        .setNegativeButton(t("取消", "Cancel"), null)
+        .setPositiveButton(
+            t("清除", "Clear"),
+            (d, w) -> {
+              if (!currentView(current) || images != session || session == null) return;
+              current.evaluateJavascript(
+                  "window.codexPhonePictures?.pause?.()",
+                  ignored -> {
+                    if (images != session || network.isShutdown()) return;
+                    network.execute(
+                        () -> {
+                          session.clear();
+                          runOnUiThread(
+                              () -> {
+                                if (images == session) toast(t("图片缓存已清除", "Image cache cleared"));
+                              });
+                        });
+                  });
+            })
+        .show();
+  }
+
   private void confirmUnpair() {
     final long dialogGeneration = connectionGeneration;
     new AlertDialog.Builder(this)
@@ -873,6 +980,7 @@ public class MainActivity extends Activity {
                     try {
                       if (!current(generation)) return;
                       PhoneApi.unpair(connection);
+                      if (current(generation)) discardImages();
                       whenCurrent(
                           generation,
                           () -> {

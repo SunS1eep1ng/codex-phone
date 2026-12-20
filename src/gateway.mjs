@@ -1,6 +1,7 @@
 import http from "node:http";
 import { handoffPage } from "./pairing.mjs";
 import { equal } from "./auth.mjs";
+import { createThreadImages } from "./thread-images.mjs";
 import { loadActivityFeed, parseActivityQuery } from "./activity-feed.mjs";
 import { verifyControlRequest, controlResponse } from "./control-auth.mjs";
 const allowedAPI = new Set([
@@ -71,6 +72,15 @@ export function createGateway({
   authCheckIntervalMs = 1000,
 }) {
   const virtual = http.createServer();
+  const images =
+    nativeRPC &&
+    createThreadImages(config.deviceId, (threadId) =>
+      nativeRPC("thread/read", {
+        threadId,
+        includeTurns: true,
+        codexPhoneFullHistory: true,
+      }),
+    );
   upstream.attachWebSocket(virtual);
   const sockets = new Map();
   const streams = new Map();
@@ -191,6 +201,11 @@ export function createGateway({
       const release = () => streams.delete(res);
       res.once("finish", release);
       res.once("close", release);
+      if (path === "/codex-local-image" && req.method === "GET" && images) {
+        if (await images.serve(url, res, () => !!auth.authorized(req))) return;
+        if (!auth.authorized(req))
+          return json(res, 401, { error: "phone_not_authorized" });
+      }
       if (path === "/phone-api/health") return json(res, 200, await health());
       if (path === "/phone-api/activity") {
         if (req.method !== "GET")
@@ -295,6 +310,7 @@ export function createGateway({
           codexPhoneFullHistory: true,
         });
         const turns = result?.thread?.turns || [];
+        if (result?.thread?.id === threadId) images.remember(result.thread);
         if (path.endsWith("/thread-live-state"))
           return json(res, 200, {
             threadId,

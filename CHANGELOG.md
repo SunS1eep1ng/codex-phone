@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased / 未发布
+## 0.1.4 — Android gallery preview / 安卓会话图库预览
+
+- Browse uploaded references and generated pictures across history pages, retry individual transfers and reuse encrypted originals after reopening the app. The Windows gateway streams verified user uploads up to 16 MiB each, including older turns.
+- 安卓端新增「全部图片」，支持跨页查看、分批加载、单图重试和本机加密缓存。Windows 网关按完整会话核对用户上传的参考图，单张支持至 16 MiB。
 
 - Load saved PNGs separately from conversation history when Desktop supplies large inline image results. Match the thread, generation ID and decoded size before using the existing authenticated image route.
 - 修复大量生成图导致手机加载会话时出现 `Max payload size exceeded` 的问题。匹配到本机原图时，先返回消息和图片链接，滚动到图片附近时再加载原图。

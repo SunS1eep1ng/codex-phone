@@ -53,7 +53,10 @@ const zxing = await downloadVerified(zxingAsset, zxingCache).catch((error) => {
   // Shared CI addresses can hit Maven Central rate limits. Only retry HTTP
   // download failures, and verify the mirror against the very same digest.
   if (error.code !== 22 || !zxingAsset.mirror) throw error;
-  return downloadVerified({ ...zxingAsset, url: zxingAsset.mirror }, zxingCache);
+  return downloadVerified(
+    { ...zxingAsset, url: zxingAsset.mirror },
+    zxingCache,
+  );
 });
 const assets = join(destination, "assets");
 await mkdir(assets, { recursive: true });
@@ -70,6 +73,8 @@ await Promise.all(
         readFile(join(root, `src/${name}.${ext}`), "utf8"),
       ),
     );
+    if (ext === "js")
+      parts.push(await readFile(join(root, "android/pictures.js"), "utf8"));
     await writeFile(
       join(assets, "mobile." + ext),
       parts.join(ext === "js" ? "\n;\n" : "\n"),
@@ -167,11 +172,17 @@ if (!debug) {
     "-d",
     testClasses,
     join(root, "tests/PairLinkTest.java"),
+    join(root, "tests/ImageStoreTest.java"),
   ]);
   run(java, [
     "-cp",
     classpath,
     "io.github.suns1eep1ng.codexphone.PairLinkTest",
+  ]);
+  run(java, [
+    "-cp",
+    classpath,
+    "io.github.suns1eep1ng.codexphone.ImageStoreTest",
   ]);
 }
 run(java, [

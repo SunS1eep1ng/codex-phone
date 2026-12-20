@@ -25,14 +25,20 @@ final class WebCommands {
         + ";document.head.append(style);}"
         // Legacy mobile.js uses a boolean singleton. Keep it intact. The independent
         // activity IIFE can initialize even if that old singleton already exists.
-        + "if(!window.codexPhoneMobile || typeof window.codexPhoneActivity?.back!=='function'){\n"
+        + "if(!window.codexPhoneMobile || !window.codexPhonePictures || typeof"
+        + " window.codexPhoneActivity?.back!=='function'){\n"
         + mobileJs
         + "\n}\nreturn window.codexPhoneMenu?.()===true;})()";
+  }
+
+  static String pictures(String gatewayJson) {
+    return "(()=>{" + guard(gatewayJson) + "return window.codexPhonePictures?.open?.()===true})()";
   }
 
   static String back(String gatewayJson) {
     return "(()=>{"
         + guard(gatewayJson)
+        + "if(window.codexPhonePictures?.back?.()===true)return 'handled';"
         + "if(window.codexPhoneActivity?.back?.()===true)return 'handled';"
         + "const drawer=document.querySelector('.mobile-drawer-backdrop');"
         + "if(drawer){drawer.click();return 'handled';}"

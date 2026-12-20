@@ -156,7 +156,7 @@ final class PhoneApi {
             cipher.doFinal(value.getBytes(StandardCharsets.UTF_8)), Base64.NO_WRAP);
   }
 
-  private static String decrypt(String value) throws Exception {
+  static String decrypt(String value) throws Exception {
     String[] data = value.split(":", 2);
     Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
     cipher.init(
