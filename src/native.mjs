@@ -9,6 +9,10 @@ import {
 } from "./renderer-bootstrap.ts";
 import { PhoneError } from "./state.mjs";
 import {
+  generatedImageIndex,
+  imageHistorySource,
+} from "./generated-images.mjs";
+import {
   discoverServiceModules,
   createServiceManagerSource,
 } from "./desktop-service.mjs";
@@ -358,17 +362,22 @@ export class NativeDriver extends EventEmitter {
       adapterNamespace = this.clientNamespace || namespace;
     if (!client) throw cancelled();
     try {
+      const images = await generatedImageIndex(method, params);
+      if (client !== this.client || epoch !== this.epoch) throw cancelled();
       return await client.evaluate(
-        createRendererCommandSource(
-          method === "turn/start"
-            ? "startTurn"
-            : method === "turn/interrupt"
-              ? "interruptTurn"
-              : "rpc",
-          method === "turn/start" || method === "turn/interrupt"
-            ? params
-            : { method, params },
-          adapterNamespace,
+        imageHistorySource(
+          createRendererCommandSource(
+            method === "turn/start"
+              ? "startTurn"
+              : method === "turn/interrupt"
+                ? "interruptTurn"
+                : "rpc",
+            method === "turn/start" || method === "turn/interrupt"
+              ? params
+              : { method, params },
+            adapterNamespace,
+          ),
+          images,
         ),
         true,
         { timeoutMs: this.requestTimeoutMs, objectGroup: adapterNamespace },

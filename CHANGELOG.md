@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased / 未发布
+
+- Load saved PNGs separately from conversation history when Desktop supplies large inline image results. Match the thread, generation ID and decoded size before using the existing authenticated image route.
+- 修复大量生成图导致手机加载会话时出现 `Max payload size exceeded` 的问题。匹配到本机原图时，先返回消息和图片链接，滚动到图片附近时再加载原图。
+
 ## 0.1.3 — Mobile Activity / 手机活动视图
 
 - Open Activity from the composer or drawer. Filter and search recent threads, follow pending approvals or replies and return to a conversation with its device context intact.
