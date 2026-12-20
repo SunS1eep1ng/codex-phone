@@ -5,8 +5,48 @@ import {
   createPageIdentity,
   acknowledgeUncertainOperations,
   hasUnsentDraft,
+  installBrowserRecovery,
   createRecoveryController,
 } from "../src/browser-recovery.mjs";
+
+test("fresh pageshow and overlapping foreground checks reuse the initial probe", async () => {
+  const document = Object.assign(new EventTarget(), {
+    visibilityState: "visible",
+  });
+  const calls = [];
+  const window = Object.assign(new EventTarget(), {
+    crypto,
+    navigator: { language: "en" },
+    location: { protocol: "https:", hash: "#/device/pc/thread/one" },
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    async fetch(url) {
+      calls.push(url);
+      return {
+        status: 200,
+        json: async () => ({ ok: true, epoch: "one", connection: "ready" }),
+      };
+    },
+  });
+  const controller = installBrowserRecovery({ window, document });
+  try {
+    window.dispatchEvent(new Event("pageshow"));
+    document.dispatchEvent(new Event("visibilitychange"));
+    await controller.check();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(calls.length, 1);
+    assert.match(calls[0], /probe=1/);
+    window.location.hash = "#/device/pc/thread/two";
+    window.dispatchEvent(new Event("hashchange"));
+    await controller.check();
+    assert.equal(calls.length, 2);
+    assert.match(calls[1], /threadId=two/);
+  } finally {
+    controller.stop();
+  }
+});
 
 test("each document gets a non-authentication correlation cookie, Secure only on HTTPS", () => {
   let counter = 0;

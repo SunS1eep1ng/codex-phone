@@ -48,6 +48,12 @@ The dedicated launcher enables an external supervisor for the companion. It reco
 
 恢复探测区分原生读取、Agent 握手与页面事件断档，真正恢复时再取历史／审批快照。草稿和附件会延迟刷新。操作日志不存 prompt，未知结果由用户核对，不能自动重发。管理接口使用双向 HMAC；升级保留旧代，候选通过准备再切换；卸载的代目录清理由退出后助手验证归属后有界执行。独立守护只恢复本项目后台，主动停止会抑制恢复，不强制关闭原生桌面。
 
+## Mobile activity / 手机活动
+
+The narrow-screen toolbar and drawer open the same Activity view. The gateway advertises support with a `codex-phone-activity` metadata tag. Authenticated `GET /phone-api/activity` checks the selected device, reads one page of recent threads and the pending-request snapshot in parallel, and rechecks authorization before responding. Each page has up to 40 threads. Later pages use the opaque cursor and retain the first page's pending markers. Only summary fields are sent. A missing title can fall back to a short first line from the preview.
+
+On earlier deployments the APK uses the existing list and pending endpoints concurrently. Filtering, project search and quick reopens reuse the current document's summary data. The view pauses polling while hidden, searching, scrolling away from the top or reading older pages. A tap switches the hash route within the selected computer. With unsent content the app asks the user to handle the draft first.
+
 ## Migration / 迁移
 
 Source and APK are reusable. Private identity, phone authorizations and cloud resources belong to an installation. On a new PC: install/sign in to official Desktop, move its conversations/projects through an appropriate separate process, deploy codex-phone with a new state directory, configure your own relay, and re-pair the phone. Do not copy another person's state or signer. Keep your release signing key backed up separately if you maintain the APK, because Android updates require the same signer.

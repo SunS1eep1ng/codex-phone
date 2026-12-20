@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3 — Mobile Activity / 手机活动视图
+
+- Open Activity from the composer or drawer. Filter and search recent threads, follow pending approvals or replies and return to a conversation with its device context intact.
+- The signed Android app can add Activity to older gateways. Updated gateways serve compact summaries and pending markers in one authenticated request. The browser joins overlapping foreground checks and skips a duplicate probe on fresh page load.
+- 手机底栏的技能选择换成活动入口。按项目和会话标题搜索，查看待处理、进行中和最近更新的会话。旧网关可以搭配新版 APK，新网关增加精简活动接口。Android 返回键先退出活动视图，并在离开草稿时提示。
+
 ## 0.1.2 — 远程vibe / RemoteVibe preview
 
 - Run the Windows panel from Start, check Desktop and relay health, pause access, or pair from a short-lived QR code. The tray icon shows connection status, and a second launch restores the existing panel.

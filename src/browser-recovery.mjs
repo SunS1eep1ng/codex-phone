@@ -124,10 +124,12 @@ export function createRecoveryController({
     reload(item.snapshot);
     return true;
   }
-  async function refresh() {
+  async function refresh({ join = false } = {}) {
     if (stopped) return;
     if (inFlight) {
-      queued = true;
+      // Android onResume and visibilitychange can announce the same foreground
+      // transition. A real disconnect, route change or retry still queues work.
+      if (!join) queued = true;
       return inFlight;
     }
     const requestedThread = getThreadId();
@@ -420,14 +422,14 @@ export function installBrowserRecovery({
       hiddenAt = Date.now();
       return;
     }
-    if (hiddenAt && Date.now() - hiddenAt >= resumeAfterMs)
-      controller.markDisconnected("resume");
+    const longPause = hiddenAt && Date.now() - hiddenAt >= resumeAfterMs;
     hiddenAt = 0;
-    check();
+    if (longPause) void resume();
+    else void controller.refresh({ join: true });
   };
   const pageshow = (event) => {
-    if (event.persisted) controller.markDisconnected("resume");
-    check();
+    // A fresh page already probed on install. A restored page needs a resync.
+    if (event.persisted) void resume();
   };
   window.addEventListener("offline", offline);
   window.addEventListener("online", online);
@@ -442,7 +444,7 @@ export function installBrowserRecovery({
   );
   const api = {
     pageId,
-    check: () => controller.refresh(),
+    check: () => controller.refresh({ join: true }),
     resume,
     stop() {
       disposed = true;

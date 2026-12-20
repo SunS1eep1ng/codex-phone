@@ -48,15 +48,28 @@ if (head.childNodes.length)
 else defaultTreeAdapter.appendChild(head, recovery);
 defaultTreeAdapter.appendChild(
   head,
+  defaultTreeAdapter.createElement("meta", "http://www.w3.org/1999/xhtml", [
+    { name: "name", value: "codex-phone-activity" },
+    { name: "content", value: "1" },
+  ]),
+);
+defaultTreeAdapter.appendChild(
+  head,
   defaultTreeAdapter.createElement("link", "http://www.w3.org/1999/xhtml", [
     { name: "rel", value: "stylesheet" },
     { name: "id", value: "codex-phone-mobile" },
     { name: "href", value: "/phone-mobile.css" },
   ]),
 );
-await cp(
-  join(root, "src/mobile.css"),
+await writeFile(
   join(root, "dist/upstream/dist/phone-mobile.css"),
+  (
+    await Promise.all(
+      ["mobile", "activity"].map((name) =>
+        readFile(join(root, "src", name + ".css"), "utf8"),
+      ),
+    )
+  ).join("\n"),
 );
 await writeFile(
   join(root, "dist/upstream/dist/index.html"),
@@ -64,7 +77,8 @@ await writeFile(
 );
 await build({
   stdin: {
-    contents: 'import "./mobile.js"; import "./browser-recovery.mjs";',
+    contents:
+      'import "./mobile.js"; import "./activity.js"; import "./browser-recovery.mjs";',
     resolveDir: join(root, "src"),
   },
   outfile: join(root, "dist/upstream/dist/phone-recovery.js"),

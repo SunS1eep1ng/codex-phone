@@ -79,6 +79,7 @@ public class MainActivity extends Activity {
         }
       };
   private WebView web;
+  private WebView pendingBack;
   private ValueCallback<Uri[]> fileChooser;
   private boolean connecting = false, renewing = false;
   private boolean retryOnResume = false;
@@ -128,6 +129,11 @@ public class MainActivity extends Activity {
   @Override
   public void onCreate(Bundle state) {
     super.onCreate(state);
+    if (Build.VERSION.SDK_INT >= 33) {
+      getOnBackInvokedDispatcher()
+          .registerOnBackInvokedCallback(
+              android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::onBackPressed);
+    }
     saved = getSharedPreferences("connection", MODE_PRIVATE);
     if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
     dark =
@@ -230,6 +236,7 @@ public class MainActivity extends Activity {
     }
     WebView old = web;
     web = null;
+    pendingBack = null;
     if (root != null) root.removeAllViews();
     if (old != null) {
       old.stopLoading();
@@ -711,6 +718,15 @@ public class MainActivity extends Activity {
     CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
     web.setWebViewClient(
         new WebViewClient() {
+          // Restrict the cached command to this WebView and its paired origin.
+          private String installScript;
+          private long pageGeneration;
+
+          @Override
+          public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+            pageGeneration++;
+          }
+
           @Override
           public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             if (!currentView(view)) return true;
@@ -743,24 +759,26 @@ public class MainActivity extends Activity {
 
           @Override
           public void onPageFinished(WebView view, String url) {
-            if (!currentView(view) || !sameOrigin(url)) return;
+            if (!currentView(view) || !sameOrigin(url) || !sameOrigin(view.getUrl())) return;
             reconnectAttempt = 0;
-            // Older desktop gateways do not yet ship the mobile stylesheet.
+            final long page = pageGeneration;
             try {
-              String css = ConnectionScreen.read(getAssets().open("mobile.css"));
-              String mobile = ConnectionScreen.read(getAssets().open("mobile.js"));
+              if (installScript == null) {
+                String css = ConnectionScreen.read(getAssets().open("mobile.css"));
+                String mobile = ConnectionScreen.read(getAssets().open("mobile.js"));
+                installScript =
+                    WebCommands.install(JSONObject.quote(gateway), JSONObject.quote(css), mobile);
+              }
               view.evaluateJavascript(
-                  "(()=>{if(!document.getElementById('codex-phone-mobile')){const"
-                      + " s=document.createElement('style');s.id='codex-phone-mobile';s.textContent="
-                      + JSONObject.quote(css)
-                      + ";document.head.append(s)}})();"
-                      + mobile
-                      + "\n;window.codexPhoneMenu?.()",
+                  installScript,
                   merged -> {
-                    if (currentView(view))
+                    if (currentView(view) && page == pageGeneration && sameOrigin(view.getUrl()))
                       bar.setVisibility("true".equals(merged) ? View.GONE : View.VISIBLE);
                   });
-            } catch (java.io.IOException ignored) {
+            } catch (java.io.IOException | IllegalStateException unavailable) {
+              bar.setVisibility(View.VISIBLE);
+              toast(
+                  t("手机界面资源加载失败，请重新打开应用。", "Mobile UI resources could not load. Reopen the app."));
             }
           }
 
@@ -907,18 +925,54 @@ public class MainActivity extends Activity {
   @Override
   public void onBackPressed() {
     if (web != null) {
-      WebView target = web;
+      final WebView target = web;
+      if (pendingBack == target) return;
+      final long generation = connectionGeneration;
+      final String url = target.getUrl();
+      if (!sameOrigin(url)) {
+        moveTaskToBack(true);
+        return;
+      }
+      pendingBack = target;
       target.evaluateJavascript(
-          "(()=>{const drawer=document.querySelector('.mobile-drawer-backdrop');if(!drawer)return"
-              + " false;drawer.click();return true;})()",
-          closed -> {
-            if (!currentView(target) || "true".equals(closed)) return;
-            if (target.canGoBack()) target.goBack();
-            else super.onBackPressed();
+          WebCommands.back(JSONObject.quote(saved.getString("gateway", ""))),
+          action -> {
+            if (pendingBack != target) return;
+            pendingBack = null;
+            if (!current(generation)
+                || !currentView(target)
+                || !url.equals(target.getUrl())
+                || "\"handled\"".equals(action)) return;
+            if ("\"navigate\"".equals(action)) {
+              leavePage(target);
+              return;
+            }
+            if (!"\"draft\"".equals(action)) {
+              // A pending navigation or an interrupted renderer cannot report draft state.
+              moveTaskToBack(true);
+              return;
+            }
+            new AlertDialog.Builder(this)
+                .setTitle(t("离开当前会话？", "Leave this conversation?"))
+                .setMessage(
+                    t("返回可能会丢失未发送的草稿或附件。", "Going back may discard an unsent draft or attachment."))
+                .setNegativeButton(t("继续编辑", "Keep editing"), null)
+                .setPositiveButton(
+                    t("仍然返回", "Go back"),
+                    (dialog, which) -> {
+                      if (current(generation) && currentView(target) && url.equals(target.getUrl()))
+                        leavePage(target);
+                    })
+                .show();
           });
     } else if (screen != null && !connecting && ("manual".equals(mode) || "confirm".equals(mode)))
       showPairing("");
     else super.onBackPressed();
+  }
+
+  private void leavePage(WebView target) {
+    if (target.canGoBack()) target.goBack();
+    else moveTaskToBack(true);
   }
 
   @Override

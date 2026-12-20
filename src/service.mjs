@@ -14,7 +14,7 @@ import { requestControl } from "./control-auth.mjs";
 import { OperationJournal } from "./operations.mjs";
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const project = await readJSON(join(root, "package.json"), {
-  version: "0.1.2",
+  version: "0.1.3",
 });
 export const control = requestControl;
 export async function serve(config, dir, dependencies = {}) {

@@ -57,8 +57,22 @@ await copyFile(
   join(root, "licenses/Apache-2.0.txt"),
   join(assets, "ZXing-Apache-2.0.txt"),
 );
-await copyFile(join(root, "src/mobile.css"), join(assets, "mobile.css"));
-await copyFile(join(root, "src/mobile.js"), join(assets, "mobile.js"));
+// The APK also runs against gateways predating the activity view. Keep the
+// mobile and activity initializers independent, in the same order as on web.
+await Promise.all(
+  ["css", "js"].map(async (ext) => {
+    const parts = await Promise.all(
+      ["mobile", "activity"].map((name) =>
+        readFile(join(root, `src/${name}.${ext}`), "utf8"),
+      ),
+    );
+    await writeFile(
+      join(assets, "mobile." + ext),
+      parts.join(ext === "js" ? "\n;\n" : "\n"),
+      "utf8",
+    );
+  }),
+);
 const sources = [];
 for (const path of await files(join(root, "android/src"), ".java")) {
   let code = await readFile(path, "utf8");

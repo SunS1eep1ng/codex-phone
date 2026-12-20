@@ -1,6 +1,7 @@
 import http from "node:http";
 import { handoffPage } from "./pairing.mjs";
 import { equal } from "./auth.mjs";
+import { loadActivityFeed, parseActivityQuery } from "./activity-feed.mjs";
 import { verifyControlRequest, controlResponse } from "./control-auth.mjs";
 const allowedAPI = new Set([
   "rpc",
@@ -191,6 +192,20 @@ export function createGateway({
       res.once("finish", release);
       res.once("close", release);
       if (path === "/phone-api/health") return json(res, 200, await health());
+      if (path === "/phone-api/activity") {
+        if (req.method !== "GET")
+          return json(res, 405, { error: "method_not_allowed" });
+        const query = parseActivityQuery(url.searchParams, config.deviceId);
+        if (query.error) return json(res, query.status, { error: query.error });
+        const feed = await loadActivityFeed(nativeRPC, query.cursor).catch(
+          () => null,
+        );
+        if (!auth.authorized(req))
+          return json(res, 401, { error: "phone_not_authorized" });
+        return feed
+          ? json(res, 200, feed)
+          : json(res, 503, { error: "activity_unavailable" });
+      }
       if (path === "/phone-api/recovery" && req.method === "GET") {
         if (!recovery)
           return json(res, 503, { ok: false, error: "recovery_unavailable" });

@@ -1,5 +1,9 @@
 # Compatibility and acceptance / 兼容与验收
 
+**0.1.3 preview.** Verified the Activity UI with synthetic threads at 320, 360, 390 and 430 CSS pixels, including dark mode, filtering, pagination, draft protection and same-device navigation. The Android WebView commands were tested in isolated Chromium with the legacy and compact gateway responses. A physical phone test is still required.
+
+**0.1.3 预览版。** 活动视图在 320、360、390 和 430 像素宽度下通过模拟会话测试，覆盖暗色模式、筛选、分页、草稿保护和同设备跳转。在隔离 Chromium 中验证了旧网关和精简接口两种模式。真机操作仍待验收。
+
 **0.1.2 preview · 2026-12-20.** Windows 11 x64 panel launch and single-instance activation tested. Isolated WPF checks cover status, service actions and pairing with synthetic data. Desktop 26.1215.5372.0 passed native list and same-thread history reads. Android signing and public package upgrade metadata were checked. Physical phone installation, streaming and live approval responses still require acceptance.
 
 **0.1.2 预览版 · 2026-12-20。** Windows 11 x64 已实测面板启动和重复打开。服务开关、状态和配对在隔离环境中验证。桌面版 26.1215.5372.0 已实测原生会话列表与同一会话的历史读取。安卓端已检查签名和覆盖升级条件，真机安装、流式回复和实际审批仍待验收。

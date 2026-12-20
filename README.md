@@ -24,6 +24,12 @@ The Windows panel checks native conversation access and the public relay separat
 
 Click **×** to hide the window, then click the tray icon to bring it back. **暂停服务** (Pause service) disconnects phone access and preserves pairings and Desktop conversations. **退出面板** (Exit panel) closes the window and tray icon while leaving the service unchanged. The earlier **Codex Phone** and **Codex Phone Pair** shortcuts remain available.
 
+### Find your latest work
+
+Tap **Activity** below the composer or in the sidebar. Approvals and questions appear first, followed by running tasks and recent updates across projects. Tap any row to open that same Desktop thread. The phone toolbar keeps the model and reasoning controls. Skills remain in the sidebar.
+
+Search loaded conversations by title or project and choose **Load older conversations** to extend the list. The app protects unsent drafts and attachments before switching threads. Refresh from the top right to see the first page's request duration at the bottom, including both network and PC time.
+
 For example: ask Codex to investigate a bug on your computer, check its findings from your phone, send “apply the second approach,” and review the resulting changes when you get back.
 
 | What you want to do               | What you get                                                                |
