@@ -12,13 +12,10 @@ Read `AGENTS.md`, then this file. Work with the user's actual environment, not a
 ## 2. Prepare locally
 
 ```powershell
-npm ci
-npm run build
-npm test
-node scripts/manage.mjs setup --json
+.\scripts\Install.ps1
 ```
 
-`setup` generates a unique computer ID, separate local administrator/Agent secrets and restricted state directory. Repeating it preserves identity, authorized phones and customized settings. Shortcuts point to this checkout; keep it in a stable location. Node and project dependencies are required on the computer, not the phone. Do not run release signing tools for an ordinary installation.
+The installer prepares dependencies, builds the Windows panel with the system .NET Framework compiler, runs checks and creates the **远程vibe** Start shortcut. Keep the checkout for management commands and upgrades. The installation owns its computer ID, local administrator and Agent secrets, and private state directory. Repeat installs preserve identity, authorized phones and settings. The Android user only needs the signed APK.
 
 ## 3. Configure the user's relay
 
@@ -39,7 +36,7 @@ An optional `setup --proxy http://USER_PROXY:PORT` affects project processes; do
 ## 4. Start and diagnose
 
 ```powershell
-node scripts/manage.mjs start --json
+node scripts/manage.mjs start --supervise --json
 node scripts/manage.mjs doctor --json
 ```
 
@@ -52,7 +49,7 @@ A failed native manager/module/history probe means unsupported Desktop internals
 ## 5. Human phone acceptance
 
 1. Download the signed public APK from this repository's release; verify SHA-256. The APK has no preset gateway. API 26 is an installation minimum, not a promise about old WebView compatibility.
-2. Run `pair --open`. This rotates only this installation's one-use pairing code. The page and JSON contain secrets; do not put them in issues or Git.
+2. Select **配对手机** in the 远程vibe panel or run `pair --open` once. Each new code invalidates the previous one. Keep the QR, link, code and JSON private.
 3. With the new APK, scan the QR inside the app and confirm the gateway. Alternatively paste the HTTPS `quickLink` or use the address and code. The v0.1.0 APK accepts manual entry or the legacy `pairingLink`. Keep both links private. Opening the local pairing page with `--open` also starts the supervisor.
 4. Choose an existing native conversation, send a harmless test message, and verify the same native ID and reply on Desktop.
 5. Close/reopen APK without a password; test mobile data; deliberately exercise a permission request with an innocuous operation and confirm the approval is reflected on Desktop.
@@ -62,6 +59,6 @@ Record each check as tested, failed or not tested. Do not infer phone runtime be
 
 ## 6. Recovery, upgrade and removal
 
-Use `docs/troubleshooting.md`. Configuration changes require `stop`/`start`; after code updates run `scripts/Update.ps1`. Pair again only when authorization is expired/revoked or the identity changed, not for every tunnel rotation. `phones list/revoke` manages authorization.
+Use `docs/troubleshooting.md`. Configuration changes require `stop` and `start --supervise`. Before upgrading with `scripts/Update.ps1` or uninstalling, exit the panel via its tray menu. Closing the window hides it. Use `phones list/revoke` to manage authorization. Pair again if the phone loses authorization or the computer identity changes.
 
 Local `uninstall` removes owned project state/shortcuts, not official Desktop or cloud resources. Cloud deletion is separate and must target exact saved Worker/KV resources with explicit user authorization. On another computer, deploy and re-pair. Moving official conversations and project files is a separate user task.

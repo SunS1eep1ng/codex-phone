@@ -3,12 +3,22 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { performInstall } from "../scripts/install-transaction.mjs";
+import { fileURLToPath } from "node:url";
+import {
+  performInstall,
+  commandRunner,
+} from "../scripts/install-transaction.mjs";
 import {
   installationPaths,
   readActiveInstallation,
 } from "../scripts/install-pointer.mjs";
 import { readJSON, saveJSON } from "../src/state.mjs";
+import {
+  assertPanelClosed,
+  panelAvailable,
+  powershell,
+  removeShortcuts,
+} from "../src/windows.mjs";
 import {
   prepareUninstallCleanup,
   runUninstallCleanup,
@@ -84,6 +94,16 @@ async function fixture(t, { managed = false } = {}) {
     previousPointer,
   };
 }
+// Only a DOS header and PE signature. Never execute these fixture bytes.
+async function mockPanel(root, panel) {
+  await fs.mkdir(join(root, "build"), { recursive: true });
+  if (panel) return fs.copyFile(panel, join(root, "build/RemoteVibe.exe"));
+  const bytes = Buffer.alloc(128);
+  bytes.write("MZ");
+  bytes.writeUInt32LE(64, 60);
+  bytes.write("PE", 64);
+  await fs.writeFile(join(root, "build/RemoteVibe.exe"), bytes);
+}
 function mockRunner(
   f,
   { failStage, failStart = false, failRestart = false } = {},
@@ -96,13 +116,16 @@ function mockRunner(
       !String(args[0]).endsWith("npm-cli.js");
     const command = isCLI
       ? args[args.indexOf("--state") + 2]
-      : args[1] === "run"
-        ? args[2]
-        : args[1];
+      : args[0].endsWith("build-panel.mjs")
+        ? "panel"
+        : args[1] === "run"
+          ? args[2]
+          : args[1];
     const validation =
       isCLI && args[args.indexOf("--state") + 1] !== f.stateDir;
     trace.push({ cwd, command, validation, args: [...args] });
     if (!isCLI) {
+      if (command === "panel") await mockPanel(cwd, f.panel);
       if (command === "build") {
         await fs.mkdir(join(cwd, "dist"), { recursive: true });
         await fs.writeFile(join(cwd, "dist/cli.mjs"), "// candidate fixture");
@@ -119,11 +142,15 @@ function mockRunner(
         activationToken: options.env.CODEX_PHONE_INSTALL_TOKEN,
       });
       assert.equal(selected.root, cwd);
-      const ordinary = await readActiveInstallation(f.stateDir, {
+      const ordinary = readActiveInstallation(f.stateDir, {
         fallbackRoot: f.sourceRoot,
         activationToken: "",
       });
-      assert.equal(ordinary.root, f.oldRoot);
+      if (f.oldRoot) assert.equal((await ordinary).root, f.oldRoot);
+      else
+        await assert.rejects(ordinary, {
+          code: "installation_recovery_required",
+        });
     }
     if (
       command === "start" &&
@@ -309,6 +336,7 @@ test("a failed first installation does not claim a nonexistent previous generati
         ? args[2]
         : args[1];
     calls.push({ root: options.cwd, command });
+    if (args[0].endsWith("build-panel.mjs")) await mockPanel(options.cwd);
     if (command === "build") {
       await fs.mkdir(join(options.cwd, "dist"), { recursive: true });
       await fs.writeFile(join(options.cwd, "dist/cli.mjs"), "// new fixture");
@@ -387,3 +415,156 @@ test("cleanup refuses changed ownership and does nothing while its parent remain
   );
   await fs.access(f.oldRoot);
 });
+
+const windowsOnly = { skip: process.platform !== "win32" };
+
+test(
+  "a panel build error leaves the old installation running",
+  windowsOnly,
+  async (t) => {
+    const f = await fixture(t, { managed: true });
+    const { runner, trace } = mockRunner(f, { failStage: "panel" });
+    await assert.rejects(install(f, runner), {
+      code: "installation_preparation_failed",
+    });
+    assert(!trace.some((call) => call.command === "stop"));
+    assert.deepEqual(await readJSON(f.paths.active), f.previousPointer);
+  },
+);
+
+test("an unpacked Windows archive can install without bootstrap dependencies", async (t) => {
+  const f = await fixture(t);
+  await fs.rm(join(f.sourceRoot, "node_modules"), { recursive: true });
+  f.oldRoot = null;
+  const { runner, trace } = mockRunner(f);
+  const result = await install(f, runner, { upgrade: false });
+  assert.equal(result.previous, null);
+  assert.equal(result.started, false);
+  assert(!trace.some((call) => call.cwd === f.sourceRoot));
+});
+
+test(
+  "installed Start menu targets survive checkout removal, upgrades and rollback",
+  windowsOnly,
+  async (t) => {
+    const f = await fixture(t, { managed: true });
+    // WScript.Shell checks the target executable. Build an actual panel in this
+    // isolated fixture if the checkout hasn't been built. Never launch it.
+    const project = fileURLToPath(new URL("../", import.meta.url));
+    f.panel = join(project, "build/RemoteVibe.exe");
+    if (!(await panelAvailable(project))) {
+      const isolated = join(f.base, "panel-build");
+      await fs.mkdir(join(isolated, "scripts"), { recursive: true });
+      await Promise.all([
+        fs.copyFile(
+          join(project, "package.json"),
+          join(isolated, "package.json"),
+        ),
+        fs.copyFile(
+          join(project, "scripts/build-panel.mjs"),
+          join(isolated, "scripts/build-panel.mjs"),
+        ),
+        fs.cp(join(project, "windows"), join(isolated, "windows"), {
+          recursive: true,
+        }),
+      ]);
+      const built = await commandRunner(
+        process.execPath,
+        ["scripts/build-panel.mjs"],
+        { cwd: isolated },
+      );
+      assert.equal(built.code, 0, built.stderr || built.stdout);
+      f.panel = join(isolated, "build/RemoteVibe.exe");
+    }
+    // Never enumerate or change the user's Programs directory.
+    const programsDir = join(f.base, "临时 'Programs'");
+    const options = { programsDir, noShortcuts: false };
+    const folder = join(programsDir, "codex-phone");
+    const inspect = async () => {
+      const path = "'" + folder.replaceAll("'", "''") + "'";
+      return JSON.parse(
+        await powershell(`
+      $shell=New-Object -ComObject WScript.Shell
+      $links=@{}
+      Get-ChildItem -LiteralPath ${path} -Filter '*.lnk' | ForEach-Object {
+        $link=$shell.CreateShortcut($_.FullName)
+        $links[$_.BaseName]=@{target=$link.TargetPath;args=$link.Arguments}
+      }
+      ConvertTo-Json -InputObject $links -Depth 4 -Compress
+    `),
+      );
+    };
+    const first = await install(f, mockRunner(f).runner, options).catch(
+      async (error) => {
+        const transaction = await readJSON(f.paths.transaction);
+        throw new Error(
+          transaction.failure?.split("\n").slice(-9).join("\n") ||
+            error.message,
+        );
+      },
+    );
+    assert(await panelAvailable(first.root));
+    const links = await inspect();
+    assert.equal(links["远程vibe"].target, first.panel);
+    assert.equal(
+      links["远程vibe"].args,
+      `--state "${f.stateDir}" --node "${process.execPath}"`,
+    );
+    for (const name of ["Codex Phone", "Codex Phone Pair"]) {
+      assert.match(links[name].target, /wscript\.exe$/i);
+      assert(links[name].args.includes(join(first.root, "scripts/launch.vbs")));
+      assert(!links[name].args.includes(f.sourceRoot));
+    }
+    const next = { ...f, oldRoot: first.root };
+    let commitFailed = false;
+    await assert.rejects(
+      install(next, mockRunner(next).runner, {
+        ...options,
+        generationId: "interrupted",
+        fsAPI: {
+          rename: async (source, target) => {
+            if (
+              target === f.paths.transaction &&
+              (await readJSON(source))?.phase === "committed"
+            ) {
+              commitFailed = true;
+              throw new Error("simulated commit write failure");
+            }
+            return fs.rename(source, target);
+          },
+        },
+      }),
+      { code: "installation_activation_failed" },
+    );
+    assert(commitFailed);
+    assert.deepEqual(await inspect(), links);
+    const final = await install(next, mockRunner(next).runner, {
+      ...options,
+      generationId: "final",
+    });
+    await fs.rename(f.sourceRoot, join(f.base, "moved-checkout"));
+    assert.equal((await inspect())["远程vibe"].target, final.panel);
+    const openPanel = { run: async () => JSON.stringify([final.panel]) };
+    await assert.rejects(
+      assertPanelClosed(f.stateDir, f.config.deviceId, openPanel),
+      { code: "panel_still_running" },
+    );
+    await assertPanelClosed(f.stateDir, "other-device", openPanel);
+    await removeShortcuts(final.root, join(f.base, "other-installation"), {
+      programsDir,
+    });
+    assert.equal(Object.keys(await inspect()).length, 3);
+    await removeShortcuts(final.root, f.stateDir, { programsDir });
+    assert.deepEqual(await inspect(), {});
+    const cleanup = await prepareUninstallCleanup(
+      f.stateDir,
+      f.config.deviceId,
+      { bootstrapRoot: f.sourceRoot },
+    );
+    const result = await runUninstallCleanup(cleanup.job, {
+      isAlive: () => false,
+    });
+    assert.equal(result.ok, true);
+    await assert.rejects(fs.access(final.panel), { code: "ENOENT" });
+  },
+);

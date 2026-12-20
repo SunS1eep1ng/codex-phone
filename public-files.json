@@ -42,6 +42,7 @@
     "scripts/Update.ps1",
     "scripts/android-build.mjs",
     "scripts/audit-publish.mjs",
+    "scripts/build-panel.mjs",
     "scripts/build.mjs",
     "scripts/install-pointer.mjs",
     "scripts/install-transaction.mjs",
@@ -50,6 +51,7 @@
     "scripts/launcher.mjs",
     "scripts/manage.mjs",
     "scripts/package-release.mjs",
+    "scripts/panel-adapter.mjs",
     "scripts/prepare-upstream.mjs",
     "scripts/sign-apk.mjs",
     "scripts/test-native.mjs",
@@ -77,6 +79,7 @@
     "src/windows.mjs",
     "src/worker-template.mjs",
     "tests/PairLinkTest.java",
+    "tests/PanelTests.cs",
     "tests/agent.test.mjs",
     "tests/auth-gateway.test.mjs",
     "tests/browser-recovery.test.mjs",
@@ -89,6 +92,7 @@
     "tests/native-lifecycle.test.mjs",
     "tests/operations.test.mjs",
     "tests/pairing.test.mjs",
+    "tests/panel-adapter.test.mjs",
     "tests/relay-recovery.test.mjs",
     "tests/service-recovery.test.mjs",
     "tests/service-worker.test.mjs",
@@ -99,6 +103,10 @@
     "tests/windows.test.mjs",
     "tests/worker-runtime.test.mjs",
     "tests/worker.test.mjs",
-    "upstream.lock.json"
+    "upstream.lock.json",
+    "windows/Adapter.cs",
+    "windows/Brand.cs",
+    "windows/Main.xaml",
+    "windows/Panel.cs"
   ]
 }

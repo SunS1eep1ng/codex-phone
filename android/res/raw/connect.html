@@ -7,18 +7,18 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
     />
-    <title>Codex Phone</title>
+    <title>远程vibe</title>
     <style>
       * {
         box-sizing: border-box;
       }
       :root {
         --bg: #fff;
-        --ink: #18191b;
-        --muted: #62666b;
-        --line: #dedfe1;
-        --subtle: #f4f5f5;
-        --accent: #007862;
+        --ink: #162338;
+        --muted: #566780;
+        --line: #d9e2ef;
+        --subtle: #eef4ff;
+        --accent: #2857ed;
         --err: #a43821;
         color-scheme: light;
       }
@@ -28,7 +28,7 @@
         --muted: #b5b6bb;
         --line: #383b3f;
         --subtle: #252729;
-        --accent: #74dfc2;
+        --accent: #9dbbff;
         --err: #ffb4a2;
         color-scheme: dark;
       }
@@ -61,15 +61,11 @@
         align-items: center;
         letter-spacing: -0.3px;
         font-weight: 650;
-        font-size: 17px;
+        font-size: 19px;
       }
       header svg {
-        border-radius: 10px;
-        background: #103a38;
-        color: #76f6cf;
-        padding: 7px;
-        width: 34px;
-        height: 34px;
+        width: 36px;
+        height: 36px;
       }
       h1 {
         font-size: 29px;
@@ -82,6 +78,10 @@
         margin: 0;
         color: var(--muted);
         overflow-wrap: anywhere;
+      }
+      .legacy {
+        margin-top: 8px;
+        font-size: 14px;
       }
       section {
         margin: auto 0;
@@ -106,8 +106,8 @@
         opacity: 0.65;
       }
       a.primary {
-        background: var(--ink);
-        color: var(--bg);
+        background: #2857ed;
+        color: #fff;
         border: none;
       }
       a.plain {
@@ -284,16 +284,25 @@
   <body style="visibility: hidden">
     <main>
       <header>
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2.4"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        >
-          <path d="M7 6l-6 6 6 6M17 6l6 6-6 6M14 4l-4 16" /></svg
-        >Codex Phone
+        <svg viewBox="0 0 64 64" aria-hidden="true">
+          <defs>
+            <linearGradient id="vibe" x1="0" y1="0" x2="1" y2="1">
+              <stop stop-color="#2857ed" />
+              <stop offset="1" stop-color="#14b8a6" />
+            </linearGradient>
+          </defs>
+          <rect width="64" height="64" rx="16" fill="url(#vibe)" />
+          <path
+            d="M15 20 L26 44 Q28 48 31 44 L44 24"
+            fill="none"
+            stroke="#fff"
+            stroke-width="7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+          <circle cx="50" cy="14" r="4" fill="#fff" />
+        </svg>
+        远程vibe
       </header>
       <section id="pair">
         <div id="intro">
@@ -344,22 +353,27 @@
               width="34"
               height="34"
               rx="11"
-              fill="var(--accent)"
+              fill="url(#vibe)"
               stroke="none"
             />
-            <path d="m105 70 5 5 11-11" stroke="var(--bg)" stroke-width="3" />
+            <path d="m105 70 5 5 11-11" stroke="#fff" stroke-width="3" />
             <path
               d="M157 61h16m-16 8h26m-26 8h18"
               stroke="var(--line)"
               stroke-width="4"
             />
           </svg>
-          <h1 data-en="Connect your computer">连接你的电脑</h1>
+          <h1 data-en="Connect to Codex">连接电脑上的 Codex</h1>
           <p
-            data-en="Open Codex Phone Pair from the Windows Start menu. Scan once to pick up your conversations here."
+            data-en="Open 远程vibe on your PC. Choose 配对手机 and scan the code to continue a conversation."
           >
-            在电脑开始菜单打开 Codex Phone
-            Pair。首次扫码后，随时打开手机就能接着聊。
+            在电脑上打开「远程vibe」，点「配对手机」。扫码后，选择已有会话继续工作。
+          </p>
+          <p
+            class="legacy"
+            data-en="Older versions use Codex 手机配对 in the Start menu."
+          >
+            旧版可在开始菜单搜索「Codex 手机配对」。
           </p>
           <div class="actions">
             <a class="primary" href="phone-ui://scan"
@@ -415,8 +429,11 @@
         </div>
         <div id="confirm" hidden>
           <h1 data-en="Connect to this computer?">连接这台电脑？</h1>
-          <p data-en="Make sure this address matches the one on your computer.">
-            请核对下方地址与电脑配对页一致。
+          <p
+            data-en="Check the address against the pairing page on your PC. Pairing grants this phone access to its Codex conversations."
+          >
+            请核对下方地址与电脑配对页一致。确认后，这部手机就能查看和继续该电脑的
+            Codex 会话。
           </p>
           <div id="origin"></div>
         </div>
@@ -478,7 +495,7 @@
           <path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v3" /></svg
         ><span
           data-en="Tasks run in Codex on your PC. Keep it awake and online."
-          >任务由电脑上的 Codex 执行。使用时请让电脑保持开机联网。</span
+          >Codex 在电脑上执行任务，请保持电脑开机联网。</span
         >
       </footer>
     </main>

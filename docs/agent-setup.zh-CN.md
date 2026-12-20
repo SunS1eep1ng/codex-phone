@@ -12,13 +12,10 @@
 ## 2. 准备本地代码
 
 ```powershell
-npm ci
-npm run build
-npm test
-node scripts/manage.mjs setup --json
+.\scripts\Install.ps1
 ```
 
-setup 生成独立电脑身份、管理与 Agent 密钥，限制状态目录权限。重复执行保留身份、手机授权和自定义设置。快捷方式指向仓库，请放在固定目录。电脑需要 Node 和项目依赖，手机不用构建工具。普通安装不要调用发行签名脚本。
+安装程序准备依赖、用系统自带的 .NET Framework 编译面板、运行检查并创建 **远程vibe** 开始菜单入口。安装生成独立电脑身份、管理与 Agent 密钥，限制状态目录权限。重复执行保留身份、手机授权和自定义设置。保留仓库用于管理和升级。手机只需安装签名 APK。
 
 ## 3. 配置用户中转
 
@@ -39,7 +36,7 @@ node scripts/manage.mjs relay cloudflare deploy --account USER_ACCOUNT_ID --json
 ## 4. 启动与诊断
 
 ```powershell
-node scripts/manage.mjs start --json
+node scripts/manage.mjs start --supervise --json
 node scripts/manage.mjs doctor --json
 ```
 
@@ -52,7 +49,7 @@ node scripts/manage.mjs doctor --json
 ## 5. 由用户完成手机验收
 
 1. 下载本仓库 release 的签名 APK 并核验 SHA-256。通用 APK 不预设地址；API 26 只是安装下限，仍需要现代 WebView。
-2. 执行 `pair --open`，只轮换当前安装的一次性配对码。配对页和 JSON 含敏感信息，不得提交或发到 issue。
+2. 在「远程vibe」点 **配对手机**，或运行一次 `pair --open`。生成新码会让旧码失效。二维码、链接、配对码和 JSON 仅限用户本人查看。
 3. 新版 APK 直接扫码，核对地址后确认。也可粘贴 HTTPS 格式的 `quickLink`，或手动输入地址与码。v0.1.0 使用手动输入或旧版 `pairingLink`。两种链接都需保密。`pair --open` 同时会启动恢复守护。
 4. 在已有原生会话发无副作用测试消息，电脑核对同一 ID 和回复。
 5. APK 重开免密、移动数据访问、无害操作触发的权限审批分别验收。
@@ -62,6 +59,6 @@ node scripts/manage.mjs doctor --json
 
 ## 6. 恢复、升级、卸载
 
-按 `docs/troubleshooting.zh-CN.md` 处理。配置变更用 stop/start 加载；代码更新运行 `scripts/Update.ps1`。仅在身份改变、授权过期或撤销时重新配对，隧道换址不用重配。用 phones list/revoke 管理手机授权。
+按 `docs/troubleshooting.zh-CN.md` 处理。配置变更用 `stop` 和 `start --supervise` 加载。在运行 `scripts/Update.ps1` 或卸载前，请从托盘选择「退出面板」。点窗口的 × 会收进托盘。隧道换址不用重配。用 phones list/revoke 管理手机授权。
 
 本地 uninstall 只移除本项目组件和自有状态，不删除官方桌面应用与云资源。删除云端资源需用户明确授权，并精确使用已保存的 Worker／KV 标识。换电脑重新部署、重新配对；官方会话和项目文件另行迁移。

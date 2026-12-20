@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.2 — 远程vibe / RemoteVibe preview
+
+- Run the Windows panel from Start, check Desktop and relay health, pause access, or pair from a short-lived QR code. The tray icon shows connection status, and a second launch restores the existing panel.
+- Android and Windows share the 远程vibe name and icon. The Android app keeps the same public package ID and pairing format.
+- Support the Desktop 26.1215 service registry and incremental recent-conversation updates while preserving the previous service and manager paths.
+- Windows 端增加开始菜单入口、托盘状态、连接检查、服务开关和扫码配对。安卓端沿用公开包名，保留原配对协议。适配桌面端新版会话服务及最近会话的增量更新。
+
 ## 0.1.1 — local recovery candidate / 本地恢复修复候选
 
 - Scan the locally generated QR in Android, confirm the HTTPS gateway and open native threads. Optional reachability checks preserve the pairing code. Older manual codes and pairing links remain supported.

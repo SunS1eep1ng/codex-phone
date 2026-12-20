@@ -1,4 +1,4 @@
-# codex-phone
+# 远程vibe (RemoteVibe) · codex-phone
 
 ### Your Codex sessions. Now in your pocket.
 
@@ -14,9 +14,15 @@ Windows 11 x64 · Android 8.0+ with a modern WebView · Self-hosted · MIT
 
 ## From desk to pocket and back
 
-1. **At your desk:** open **Codex Phone** from the Windows Start menu and start working in Codex.
-2. **On the move:** open the paired Android app, choose an existing conversation, and keep going over Wi-Fi or mobile data.
-3. **Back at your desk:** return to that same conversation and continue from the work you did on your phone.
+1. **On Windows**, open **远程vibe** from Start, choose **开启服务** (Start service) and look for **可以连接了** (Ready).
+2. **On Android**, pair once using **配对手机** (Pair phone) on the PC and **扫码连接** (Scan QR) on the phone. Reopen the app to keep going over Wi-Fi or mobile data.
+3. **Back at your desk**, open the same conversation in Codex and review what changed.
+
+### See the connection at a glance
+
+The Windows panel checks native conversation access and the public relay separately. The tray dot turns green after verification, amber while connecting or when action is needed, and gray when paused. The device count shows saved authorizations. A phone can be authorized while offline. Remote access covers Codex conversations and supported approvals. Your keyboard, mouse and screen stay local.
+
+Click **×** to hide the window, then click the tray icon to bring it back. **暂停服务** (Pause service) disconnects phone access and preserves pairings and Desktop conversations. **退出面板** (Exit panel) closes the window and tray icon while leaving the service unchanged. The earlier **Codex Phone** and **Codex Phone Pair** shortcuts remain available.
 
 For example: ask Codex to investigate a bug on your computer, check its findings from your phone, send “apply the second approach,” and review the resulting changes when you get back.
 
@@ -72,7 +78,7 @@ node scripts/manage.mjs setup --endpoint https://YOUR_GATEWAY
 
 See the [relay guide](docs/relay.md) for Cloudflare configuration and an nginx example.
 
-**Start and pair:**
+Open **远程vibe** and choose **开启服务**. If the panel asks you to restart Codex, exit Codex normally once, including its tray icon. The service will reopen it with the local interface enabled. The command-line equivalent is below.
 
 ```powershell
 node scripts/manage.mjs start --supervise
@@ -80,19 +86,17 @@ node scripts/manage.mjs doctor --json
 node scripts/manage.mjs pair --open
 ```
 
-If Codex is already running without the local bridge interface, exit it normally once, including its tray icon. Leave the launcher running; it will reopen Codex with the interface enabled. For everyday use, open **Codex Phone** from the Start menu to launch or reuse the configured instance and start the companion's recovery supervisor.
-
-On Android:
+### Pair on Android
 
 1. Download and install the signed APK from [Releases](https://github.com/SunS1eep1ng/codex-phone/releases). SHA-256 checksums are included with each release.
-2. Use the page opened by `pair --open` or launch **Codex Phone Pair** from Start. Tap **Scan QR code** in the new Android app, scan the code and confirm the address. You can also paste the pairing link or enter the gateway and 8-digit code. The code expires in 10 minutes and works once.
+2. Choose **配对手机** on the PC or use the existing page from `pair --open`. Tap **Scan QR code** in the new Android app, scan the code and confirm the address. You can also paste the pairing link or enter the gateway and 8-digit code. The code expires in 10 minutes and works once. Generating a new code invalidates the previous one.
 3. Open an existing conversation and send a message. Check the same reply on Desktop, then try closing/reopening the app and connecting over mobile data.
 
 Your phone is now your pocket entry to the conversations on that computer.
 
 **Scanning on main requires the new Android build.** With v0.1.0, enter the address and code manually. The new phone layout opens your desktop conversation list on first connection, then returns to the last thread. Tap **•••** to see the gateway, reconnect or unpair. Copy code directly from a reply and swipe across long lines or wide tables without shifting the conversation.
 
-If your VPN routes selected apps, add Codex Phone to its list. **Test connection without pairing** checks the gateway identity and leaves the one-time code unused.
+If your VPN routes selected apps, add 远程vibe to its list. **Test connection without pairing** checks the gateway identity and leaves the one-time code unused.
 
 ## Daily use and recovery
 
@@ -111,7 +115,7 @@ After a connection interruption, the recovery flow reads the latest conversation
 | `node scripts/manage.mjs stop`                   | Stop the companion and its recovery supervisor               |
 | `node scripts/manage.mjs uninstall`              | Remove the local installation                                |
 
-**Upgrade:** update the bootstrap checkout, run `scripts/Update.ps1`, then run `doctor`. The installer prepares dependencies, builds and tests the candidate in a separate generation before switching. Failed activation rolls back to the previous generation; device identity and paired phones are retained.
+**Before upgrading or uninstalling**, select **退出面板** in the tray menu. To upgrade, update the bootstrap checkout, run `scripts/Update.ps1`, then run `doctor`. The installer prepares dependencies, builds and tests the candidate in a separate generation before switching. Failed activation rolls back to the previous generation and retains device identity and paired phones.
 
 For a process-local network proxy, use `setup --proxy http://YOUR_PROXY:PORT`, then `stop` and `start --supervise` to load the setting. Structured command results include `status`, `code` and relevant `next` actions; see the [deployment guide](docs/agent-setup.md).
 

@@ -2,21 +2,21 @@
 // modules are considered; this never constructs a manager or another harness.
 export async function discoverServiceModules(client) {
   const urls = new Set();
+  const entries = new Set();
   const receive = (event) => {
-    if (
-      event.method === "Debugger.scriptParsed" &&
-      /^app:\/\/-\/assets\/app-shared-[a-z0-9_-]+\.js$/i.test(
-        event.params?.url || "",
-      )
-    )
-      urls.add(event.params.url);
+    if (event.method !== "Debugger.scriptParsed") return;
+    const url = event.params?.url || "";
+    if (/^app:\/\/-\/assets\/app-shared-[a-z0-9_-]+\.js$/i.test(url))
+      urls.add(url);
+    else if (/^app:\/\/-\/assets\/\d{1,10}\.[a-f0-9]{8,64}\.js$/i.test(url))
+      entries.add(url);
   };
   const remove = client.onEvent
     ? client.onEvent(receive)
     : (client.on("event", receive), () => client.off("event", receive));
   try {
     await client.call("Debugger.enable");
-    return [...urls].slice(0, 8);
+    return [...urls].slice(0, 8).concat([...entries].slice(-64).reverse());
   } finally {
     remove();
     await client.call("Debugger.disable").catch(() => {});
@@ -31,6 +31,31 @@ export async function installServiceManager(
 ) {
   let service;
   for (const url of moduleUrls) {
+    // Newer Desktop builds publish the existing service registry through
+    // an ES module entry's webpack cache. Only consider already parsed,
+    // top-level module scripts. Never call the loader or execute factories.
+    if (/^app:\/\/-\/assets\/\d{1,10}\.[a-f0-9]{8,64}\.js$/i.test(url)) {
+      const loaded = Array.from(globalThis.document?.scripts || []).some(
+        (script) => script.type === "module" && script.src === url,
+      );
+      if (!loaded) continue;
+      const runtime = (await loadModule(url)).__webpack_require__;
+      if (typeof runtime !== "function" || !runtime.c) continue;
+      for (const entry of Object.values(runtime.c)) {
+        const value = entry?.exports;
+        if (!value || !Object.hasOwn(value, "appServices")) continue;
+        const registry = value.appServices?.appServerManagers;
+        if (
+          typeof registry?.dup !== "function" ||
+          typeof registry.subscribe !== "function"
+        )
+          continue;
+        service = registry.dup();
+        break;
+      }
+      if (service) break;
+      continue;
+    }
     if (!/^app:\/\/-\/assets\/app-shared-[a-z0-9_-]+\.js$/i.test(url)) continue;
     const module = await loadModule(url);
     for (const value of Object.values(module)) {
@@ -185,17 +210,30 @@ export async function installServiceManager(
       const subscription = subscribe({
         type: "host",
         field: "recentThreads",
-        listener: (entries) => {
-          if (!Array.isArray(entries)) return;
-          const live = new Set();
+        listener: (snapshot) => {
+          // Legacy arrays replace the full list. Newer desktops can send
+          // changed rows only, with ids supplied when membership/order changes.
+          const full = Array.isArray(snapshot);
+          const entries = full ? snapshot : snapshot?.rows;
+          if (!Array.isArray(entries) || disposed) return;
+          const ids = full ? [] : snapshot.ids;
+          if (
+            ids != null &&
+            (!Array.isArray(ids) || ids.some((id) => typeof id !== "string"))
+          )
+            return;
           for (const value of entries) {
-            const id = value.summary?.conversationId;
+            const id = value?.summary?.conversationId;
             if (typeof id !== "string") continue;
-            live.add(id);
+            if (full) ids.push(id);
             store(id, { ...value, id });
           }
-          for (const id of conversations.keys())
-            if (!live.has(id)) conversations.delete(id);
+          if (ids) {
+            const ordered = ids.map((id) => [id, conversations.get(id)]);
+            conversations.clear();
+            for (const [id, value] of ordered)
+              if (value) conversations.set(id, value);
+          }
           resolve();
         },
       });

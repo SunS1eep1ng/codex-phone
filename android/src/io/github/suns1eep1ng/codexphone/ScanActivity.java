@@ -179,8 +179,9 @@ public final class ScanActivity extends Activity implements SurfaceHolder.Callba
                           } catch (Exception invalid) {
                             hint.setText(
                                 zh
-                                    ? "请扫描配对码，跳过安装码"
-                                    : "Scan the pairing code, not the download code");
+                                    ? "请扫描电脑上的配对二维码，旧版在安装码下方"
+                                    : "Scan the pairing code. Older versions show it below the"
+                                          + " download code.");
                           }
                         }
                         preview.postDelayed(() -> nextFrame(owner, width, height), 120);

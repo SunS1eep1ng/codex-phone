@@ -82,7 +82,7 @@ if (debug) {
       "io.github.suns1eep1ng.codexphone.dev",
     )
     .replaceAll("codexphone-public", "codexphone-public-dev")
-    .replace('android:label="Codex Phone"', 'android:label="Codex Phone Dev"');
+    .replace('android:label="远程vibe"', 'android:label="远程vibe Dev"');
 }
 await writeFile(join(destination, "AndroidManifest.xml"), manifest);
 const resources = join(destination, "resources.zip"),

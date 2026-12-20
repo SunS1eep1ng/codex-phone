@@ -366,8 +366,7 @@ public class MainActivity extends Activity {
     if ("bad_cookie".equals(key)) return cookieError();
     if ("invalid_gateway".equals(key))
       return t(
-          "入口没有返回 Codex Phone 数据，请检查地址。",
-          "This address did not return Codex Phone data. Check the gateway.");
+          "未找到远程vibe 服务，请检查入口地址。", "Could not find the 远程vibe service. Check the gateway address.");
     if ("phone_not_authorized".equals(key))
       return t("手机授权已失效或已被撤销，请重新配对。", "Phone authorization expired or was revoked. Pair again.");
     if ("invalid_pairing_code".equals(key))
@@ -378,16 +377,16 @@ public class MainActivity extends Activity {
       return t("这个入口连接的电脑与配对信息不一致。", "Computer identity does not match this pairing.");
     if ("pairing_locked".equals(key))
       return t(
-          "错误次数过多。请重新打开电脑上的 Codex Phone Pair 生成新码。",
-          "Too many attempts. Open Codex Phone Pair again for a fresh code.");
+          "错误次数过多。请在电脑的「远程vibe」中点「配对手机」，生成新码。旧版可搜索「Codex 手机配对」。",
+          "Too many attempts. Select 配对手机 in 远程vibe on your PC for a new code. On older PCs, open"
+              + " Codex 手机配对.");
     if ("desktop_not_ready".equals(key))
       return t(
           "已连到电脑，请打开 Codex 桌面应用并等待会话加载。",
           "Computer reached. Open Codex Desktop and wait for it to load.");
     return t(
-        "中继暂时连不上电脑。请检查电脑是否开机、联网，并已启动 Codex Phone。",
-        "The relay could not reach the PC. Check that it is awake, online and running Codex"
-            + " Phone.");
+        "中继暂时连不上电脑。请确认电脑已开机联网，且「远程vibe」服务正在运行。",
+        "The relay could not reach the PC. Check that it is awake, online and running 远程vibe.");
   }
 
   private String friendly(Exception error) {
@@ -403,8 +402,8 @@ public class MainActivity extends Activity {
         return t(
             "手机没有联网。请连接 Wi-Fi 或打开移动数据。", "Phone offline. Connect to Wi-Fi or enable mobile data.");
       return t(
-          "应用无法访问入口。如果浏览器能打开，请把 Codex Phone 加入手机 VPN 的代理应用列表，或切换网络。",
-          "App cannot reach the gateway. If it opens in a browser, include Codex Phone in the VPN"
+          "应用无法访问入口。如果浏览器能打开，请把「远程vibe」加入手机 VPN 的代理应用列表，或切换网络。",
+          "App cannot reach the gateway. If it opens in a browser, include 远程vibe in the VPN"
               + " app list or switch networks.");
     }
     return t(

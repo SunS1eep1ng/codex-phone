@@ -1,6 +1,6 @@
 {
   "name": "codex-phone",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Self-hosted Android access to existing native Codex Desktop conversations",
   "private": true,
   "type": "module",
@@ -13,6 +13,8 @@
   "scripts": {
     "prepare:upstream": "node scripts/prepare-upstream.mjs",
     "build": "node scripts/build.mjs",
+    "build:panel": "node scripts/build-panel.mjs",
+    "test:panel": "node scripts/build-panel.mjs --test",
     "test": "node --test tests/*.test.mjs",
     "test:native": "node scripts/test-native.mjs",
     "audit:publish": "node scripts/audit-publish.mjs",

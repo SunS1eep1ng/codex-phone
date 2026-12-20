@@ -1,6 +1,8 @@
 # Compatibility and acceptance / 兼容与验收
 
-Desktop evidence date: 2026-11-03.
+**0.1.2 preview · 2026-12-20.** Windows 11 x64 panel launch and single-instance activation tested. Isolated WPF checks cover status, service actions and pairing with synthetic data. Desktop 26.1215.5372.0 passed native list and same-thread history reads. Android signing and public package upgrade metadata were checked. Physical phone installation, streaming and live approval responses still require acceptance.
+
+**0.1.2 预览版 · 2026-12-20。** Windows 11 x64 已实测面板启动和重复打开。服务开关、状态和配对在隔离环境中验证。桌面版 26.1215.5372.0 已实测原生会话列表与同一会话的历史读取。安卓端已检查签名和覆盖升级条件，真机安装、流式回复和实际审批仍待验收。
 
 Mobile UI, 0.1.1 candidate (2026-12-20) · Isolated Chromium tests used the built interface with synthetic conversations at 320, 360, 390 and 430 CSS pixels. The host JVM decoded a rendered pairing QR using the Android decoder. Camera permissions, lens focus, actual Android WebView and live phone pairing still need hardware acceptance.
 
@@ -15,10 +17,11 @@ The unreleased 0.1.1 source passes isolated fault-injection and browser recovery
 | Windows 11 x64 + Node 24.16.0                    | Tested / 已实测                                 | Build, isolated gateway/Agent tests, native read-only check                                                 |
 | Official Desktop 26.1023.6123.0                  | 0.1.0 read-only tested / 旧版只读已实测         | 0.1.1 remains isolated-only; do not infer live acceptance                                                   |
 | Official Desktop 26.1027.3384.0                  | 0.1.1 native read-only tested / 原生只读已实测  | Desktop-owned service discovery, thread/list, same-thread read and pending approvals; no new manager or CLI |
+| Official Desktop 26.1215.5372.0                  | 0.1.2 native read-only tested / 原生只读已实测  | Loaded service registry, recent conversation snapshot, thread/list and same-thread history read             |
 | Other Desktop versions                           | Not tested / 尚未实测                           | Capability probe required; no compatibility claim                                                           |
 | Upstream v0.1.101                                | Tested / 已实测                                 | Verified archive hashes, bundled library/static UI, isolated full Agent integration                         |
 | Native send/resume + approval adapter            | Simulated / 模拟已验证                          | Same thread ID, resume-before-send, approval notification/reply mapping                                     |
-| Public APK API 26 / target 35                    | 0.1.1 build/signing verified / 构建签名已验证   | aapt2/javac/d8/zipalign/apksigner; API 26 is an install minimum                                             |
+| Public APK API 26 / target 35                    | 0.1.2 build/signing verified / 构建签名已验证   | aapt2/javac/d8/zipalign/apksigner, matching public signing certificate and increased versionCode             |
 | Recovery/rollback/control/stream lifecycle       | Isolated tested / 隔离已验证                    | No native/phone/real cloud actions; details in CHANGELOG and test files                                     |
 | New public APK on Huawei Mate 70 HarmonyOS 4.x   | Not tested / 尚未实测                           | Earlier personal prototype worked; that is not acceptance of this APK                                       |
 | Cloudflare template                              | Isolated workerd tested / 隔离运行时已验证      | KV registration, authenticated WSS upgrade forwarding; no live account involved                             |

@@ -20,6 +20,11 @@ import {
   validateGeneration,
 } from "./install-pointer.mjs";
 import { supervisorStatus } from "../src/supervisor.mjs";
+import {
+  createShortcuts,
+  panelAvailable,
+  restoreShortcuts,
+} from "../src/windows.mjs";
 
 export async function commandRunner(executable, args, options = {}) {
   return new Promise((done, reject) => {
@@ -115,6 +120,8 @@ async function prepareSource(sourceRoot, candidateRoot, io) {
 export async function performInstall(options) {
   const io = { ...fs, ...options.fsAPI },
     runner = options.runner || commandRunner;
+  const windows = process.platform === "win32";
+  const shortcuts = { programsDir: options.programsDir };
   const sourceRoot = await canonicalPath(options.sourceRoot, { fsAPI: io });
   const stateDir = await assertPrivateStateDirectory(options.stateDir, {
     fsAPI: io,
@@ -200,18 +207,21 @@ export async function performInstall(options) {
   const rollback = async (transaction, cause) => {
     transaction.phase = "rolling-back";
     await write(paths.transaction, transaction);
-    let stopFailure;
+    let stopFailure, menuFailure, verifiedCandidate;
     if (transaction.candidatePointer) {
       try {
-        await validateGeneration(stateDir, transaction.candidatePointer, {
-          fsAPI: io,
-          config,
-        });
-        const stop = await invoke(
-          transaction.candidateRoot,
-          ["stop", "--json"],
-          { transaction, allowFailure: true },
+        verifiedCandidate = await validateGeneration(
+          stateDir,
+          transaction.candidatePointer,
+          {
+            fsAPI: io,
+            config,
+          },
         );
+        const stop = await invoke(verifiedCandidate, ["stop", "--json"], {
+          transaction,
+          allowFailure: true,
+        });
         await appendLog(transaction, "rollback-stop-candidate", stop);
         if (stop.code !== 0)
           stopFailure = new Error(
@@ -223,6 +233,13 @@ export async function performInstall(options) {
     }
     // Never launch an old service until the candidate has confirmed shutdown.
     await restorePointer(transaction);
+    if (verifiedCandidate && transaction.updatingShortcuts) {
+      try {
+        await restoreShortcuts(verifiedCandidate, stateDir, shortcuts);
+      } catch (error) {
+        menuFailure = error;
+      }
+    }
     let restartFailure;
     if (
       !stopFailure &&
@@ -244,16 +261,15 @@ export async function performInstall(options) {
         restartFailure = error;
       }
     }
-    transaction.phase =
-      stopFailure || restartFailure ? "rollback-failed" : "rolled-back";
+    const failure = stopFailure || restartFailure || menuFailure;
+    transaction.phase = failure ? "rollback-failed" : "rolled-back";
     transaction.failure = cause?.message || "Interrupted installation";
-    transaction.rollbackError =
-      (stopFailure || restartFailure)?.message || null;
+    transaction.rollbackError = failure?.message || null;
     await write(paths.transaction, transaction);
-    if (stopFailure || restartFailure)
+    if (failure)
       throw new PhoneError(
         "installation_rollback_failed",
-        "Previous code is selected, but automatic service recovery could not be confirmed.",
+        "Previous code is selected, but service or shortcut recovery could not be confirmed.",
         [
           "Keep the previous generation and rerun the stable launcher or installer; inspect the private install log.",
         ],
@@ -286,9 +302,18 @@ export async function performInstall(options) {
         activationToken: "",
       });
       const previousPointer = await readJSON(paths.active, null, { fsAPI: io });
-      const previousRoot = (await exists(io, join(active.root, "dist/cli.mjs")))
-        ? active.root
-        : null;
+      // A release ZIP ships dist/ but intentionally omits node_modules. On a
+      // fresh PC its unpacked bootstrap has never been a running installation.
+      const unpackedArchive =
+        !active.managed &&
+        !config.ports?.control &&
+        !(await exists(io, join(active.root, "node_modules"))) &&
+        !(await exists(io, join(stateDir, "runtime.json")));
+      const previousRoot =
+        !unpackedArchive &&
+        (await exists(io, join(active.root, "dist/cli.mjs")))
+          ? active.root
+          : null;
       const generationId =
         options.generationId ||
         new Date().toISOString().replace(/[^0-9]/g, "") +
@@ -352,6 +377,9 @@ export async function performInstall(options) {
             [npm, "ci", "--include=dev", "--no-audit", "--no-fund"],
           ],
           ["build", [npm, "run", "build"]],
+          ...(windows
+            ? [["panel", [join(candidateRoot, "scripts/build-panel.mjs")]]]
+            : []),
           ["tests", [npm, "test"]],
           ["publication-audit", [npm, "run", "audit:publish"]],
         ]) {
@@ -362,6 +390,11 @@ export async function performInstall(options) {
           await appendLog(transaction, stage, result);
           if (result.code !== 0)
             throw new Error(`${stage} failed with exit ${result.code}`);
+          if (stage === "panel" && !(await panelAvailable(candidateRoot)))
+            throw new PhoneError(
+              "panel_build_failed",
+              "The Windows panel did not build successfully.",
+            );
         }
         const smoke = await runner(
           process.execPath,
@@ -445,15 +478,9 @@ export async function performInstall(options) {
         await write(paths.active, transaction.candidatePointer);
         transaction.phase = "activating";
         await write(paths.transaction, transaction);
-        await invoke(
-          candidateRoot,
-          [
-            "setup",
-            ...(options.noShortcuts ? ["--no-shortcuts"] : []),
-            "--json",
-          ],
-          { transaction },
-        );
+        await invoke(candidateRoot, ["setup", "--no-shortcuts", "--json"], {
+          transaction,
+        });
         if (transaction.startRequested) {
           await invoke(candidateRoot, ["start", "--supervise", "--json"], {
             transaction,
@@ -463,13 +490,27 @@ export async function performInstall(options) {
           });
           await verifyRunning(status, candidateRoot);
         }
-        transaction.phase = "committed";
-        delete transaction.activationToken;
-        await write(paths.transaction, transaction);
+        if (windows && !options.noShortcuts) {
+          transaction.updatingShortcuts = true;
+          await write(paths.transaction, transaction);
+          await createShortcuts(candidateRoot, stateDir, {
+            ...shortcuts,
+            activationToken: transaction.activationToken,
+          });
+        }
+        await write(paths.transaction, {
+          ...transaction,
+          phase: "committed",
+          activationToken: undefined,
+          updatingShortcuts: undefined,
+        });
         return {
           ok: true,
           code: "installation_committed",
           root: candidateRoot,
+          ...(windows
+            ? { panel: join(candidateRoot, "build", "RemoteVibe.exe") }
+            : {}),
           previous: previousRoot,
           stateDirectory: stateDir,
           started: transaction.startRequested,

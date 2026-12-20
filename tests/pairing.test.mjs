@@ -18,6 +18,9 @@ const attr = (node, name) => node.attrs?.find((a) => a.name === name)?.value;
 
 test("local pairing page encodes a private one-use QR and escapes the computer name", () => {
   const html = pairingPage(data);
+  assert.match(html, /远程vibe/);
+  assert.match(html, /配对手机/);
+  assert.match(handoffPage, /远程vibe/);
   const elements = nodes(parse(html));
   const find = (id) => elements.find((node) => attr(node, "id") === id);
   const link = pairingLink(data);

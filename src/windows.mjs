@@ -1,7 +1,9 @@
 import { execFile, spawn } from "node:child_process";
+import { basename, dirname, join } from "node:path";
+import { lstat, open } from "node:fs/promises";
 import { promisify } from "node:util";
 import net from "node:net";
-import { PhoneError } from "./state.mjs";
+import { pathKey, PhoneError, readJSON } from "./state.mjs";
 import { readActiveInstallation } from "../scripts/install-pointer.mjs";
 const exec = promisify(execFile);
 export async function powershell(script, args = []) {
@@ -135,11 +137,172 @@ export async function ensureDesktop(
   child.unref();
   return { ok: true, launched: true, port, path };
 }
-export async function createShortcuts(root, dir) {
+export async function panelAvailable(root) {
+  const file = join(root, "build", "RemoteVibe.exe");
+  try {
+    if (!(await lstat(file)).isFile()) return false;
+    const handle = await open(file, "r");
+    try {
+      const header = Buffer.alloc(64);
+      const { bytesRead } = await handle.read(header);
+      if (bytesRead !== header.length || header.readUInt16LE() !== 0x5a4d)
+        return false;
+      const signature = Buffer.alloc(4);
+      await handle.read(signature, 0, 4, header.readUInt32LE(60));
+      return signature.readUInt32LE() === 0x4550;
+    } finally {
+      await handle.close();
+    }
+  } catch (error) {
+    if (error.code === "ENOENT") return false;
+    throw error;
+  }
+}
+
+const quote = (s) => "'" + s.replaceAll("'", "''") + "'";
+// The same ownership checks apply to upgrades and uninstall. Do not enumerate
+// the Start menu or touch a shortcut belonging to another state directory.
+async function manageShortcuts(mode, root, dir, options) {
   if (process.platform !== "win32") return;
-  const active = await readActiveInstallation(dir, { fallbackRoot: root });
-  root = active.pointer?.bootstrapRoot || root;
-  const quote = (s) => "'" + s.replaceAll("'", "''") + "'";
-  const script = `$ErrorActionPreference='Stop';$shell=New-Object -ComObject WScript.Shell;$folder=Join-Path ([Environment]::GetFolderPath('Programs')) 'codex-phone';[IO.Directory]::CreateDirectory($folder)|Out-Null;foreach($entry in @(@('Codex Phone','start'),@('Codex Phone Pair','pair'))){$file=Join-Path $folder ($entry[0]+'.lnk');$exists=Test-Path -LiteralPath $file;$s=$shell.CreateShortcut($file);if($exists -and $s.Description -ne 'codex-phone managed companion'){throw 'SHORTCUT_OWNERSHIP_CONFLICT'};$s.TargetPath='wscript.exe';$s.Arguments='"'+${quote(root + "\\scripts\\launch.vbs")}+'" "'+${quote(root)}+'" "'+${quote(dir)}+'" '+$entry[1]+' "'+${quote(process.execPath)}+'"';$s.Description='codex-phone managed companion';$s.Save()}`;
-  await powershell(script);
+  const programs = options.programsDir
+    ? quote(options.programsDir)
+    : "([Environment]::GetFolderPath('Programs'))";
+  const entries = [
+    ...["start", "pair"].map((action) => ({
+      name: action === "start" ? "Codex Phone" : "Codex Phone Pair",
+      action,
+      target: "wscript.exe",
+      args: `"${join(root, "scripts", "launch.vbs")}" "${root}" "${dir}" ${action} "${process.execPath}"`,
+    })),
+    {
+      name: "远程vibe",
+      action: "panel",
+      target: join(root, "build", "RemoteVibe.exe"),
+      args: `--state "${dir}" --node "${process.execPath}"`,
+    },
+  ];
+  const encoded = Buffer.from(JSON.stringify(entries)).toString("base64");
+  await powershell(String.raw`
+    $ErrorActionPreference='Stop'
+    $mode=${quote(mode)}
+    $folder=Join-Path ${programs} 'codex-phone'
+    $backup=${quote(join(root, "build", "menu-rollback"))}
+    $entries=ConvertFrom-Json ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${encoded}')))
+    $state=[regex]::Escape(${quote(dir)})
+    $description='codex-phone managed companion'
+    $shell=New-Object -ComObject WScript.Shell
+    if ($mode -in @('create','activate')) {[IO.Directory]::CreateDirectory($folder)|Out-Null}
+    if (!(Test-Path -LiteralPath $folder)) {return}
+    if ((Get-Item -LiteralPath $folder -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+      if ($mode -in @('remove','restore')) {return}
+      throw 'UNSAFE_SHORTCUT_DIRECTORY'
+    }
+    $changes=foreach($entry in $entries) {
+      $file=Join-Path $folder ($entry.name+'.lnk')
+      $exists=Test-Path -LiteralPath $file
+      if (!$exists -and $mode -in @('remove','restore')) {continue}
+      if ($exists -and ((Get-Item -LiteralPath $file -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        if ($mode -in @('remove','restore')) {continue}
+        throw 'UNSAFE_SHORTCUT_PATH'
+      }
+      $link=$shell.CreateShortcut($file)
+      if ($exists) {
+        $owned=$link.Description -eq $description
+        if ($entry.action -eq 'panel') {
+          $owned=$owned -and [IO.Path]::GetFileName($link.TargetPath) -eq 'RemoteVibe.exe' -and $link.Arguments -match ('^--state "'+$state+'" --node "[^"]+"$')
+        } else {
+          $owned=$owned -and [IO.Path]::GetFileName($link.TargetPath) -eq 'wscript.exe' -and $link.Arguments -match ('^"[^"]+\\scripts\\launch\.vbs" "[^"]+" "'+$state+'" '+$entry.action+' "[^"]+"$')
+        }
+        if (!$owned) {
+          if ($mode -in @('remove','restore')) {continue}
+          throw 'SHORTCUT_OWNERSHIP_CONFLICT'
+        }
+      }
+      [pscustomobject]@{Path=$file;Existed=$exists;Link=$link;Entry=$entry;Backup=(Join-Path $backup ($entry.name+'.bak'))}
+    }
+    if ($mode -eq 'activate') {
+      [IO.Directory]::CreateDirectory($backup)|Out-Null
+      foreach($item in $changes) {
+        if ($item.Existed) {[IO.File]::Copy($item.Path,$item.Backup)}
+        else {[IO.File]::WriteAllBytes($item.Backup,[byte[]]@())}
+      }
+    }
+    foreach($item in $changes) {
+      $entry=$item.Entry
+      $link=$item.Link
+      if ($mode -eq 'remove') {Remove-Item -LiteralPath $item.Path;continue}
+      if ($mode -eq 'restore') {
+        if ($link.Arguments -ne $entry.args -or !(Test-Path -LiteralPath $item.Backup)) {continue}
+        if ($entry.action -eq 'panel' -and $link.TargetPath -ne $entry.target) {continue}
+        if ((Get-Item -LiteralPath $item.Backup).Length -gt 0) {[IO.File]::Copy($item.Backup,$item.Path,$true)}
+        else {Remove-Item -LiteralPath $item.Path}
+        continue
+      }
+      $link.TargetPath=$entry.target
+      $link.Arguments=$entry.args
+      $link.WorkingDirectory=${quote(root)}
+      $link.Description=$description
+      $link.Save()
+    }
+  `);
+}
+export async function createShortcuts(root, dir, options = {}) {
+  if (process.platform !== "win32") return;
+  const active = await readActiveInstallation(dir, {
+    fallbackRoot: root,
+    activationToken: options.activationToken,
+  });
+  root = active.root;
+  if (!(await panelAvailable(root))) {
+    await exec(process.execPath, [join(root, "scripts", "build-panel.mjs")], {
+      cwd: root,
+      windowsHide: true,
+      timeout: 90000,
+    });
+    if (!(await panelAvailable(root)))
+      throw new PhoneError("panel_build_failed");
+  }
+  await manageShortcuts(
+    options.activationToken ? "activate" : "create",
+    root,
+    dir,
+    options,
+  );
+}
+export async function restoreShortcuts(root, dir, options = {}) {
+  await manageShortcuts("restore", root, dir, options);
+}
+export async function removeShortcuts(root, dir, options = {}) {
+  await manageShortcuts("remove", root, dir, options);
+}
+
+export async function assertPanelClosed(dir, deviceId, options = {}) {
+  if (process.platform !== "win32") return;
+  const output = await (options.run || powershell)(
+    "ConvertTo-Json -Compress -InputObject @(Get-Process -Name RemoteVibe -ErrorAction SilentlyContinue | ForEach-Object { if ($_.Path) { $_.Path } })",
+  );
+  for (const file of JSON.parse(output)) {
+    const id = basename(dirname(dirname(file)));
+    const root = join(dir, "install", "generations", id);
+    if (
+      !/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(id) ||
+      pathKey(file) !== pathKey(join(root, "build", "RemoteVibe.exe"))
+    )
+      continue;
+    const marker = await readJSON(
+      join(root, ".codex-phone-generation.json"),
+      null,
+    );
+    if (
+      marker?.application === "codex-phone" &&
+      marker.schema === 1 &&
+      marker.deviceId === deviceId &&
+      marker.generationId === id
+    )
+      throw new PhoneError(
+        "panel_still_running",
+        "请先在托盘选择“退出面板”，然后重新卸载。",
+        ["Exit RemoteVibe from its tray menu and repeat uninstall."],
+      );
+  }
 }

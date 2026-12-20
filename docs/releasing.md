@@ -1,6 +1,6 @@
 # Release procedure / 发布流程
 
-1. Use a clean checkout. `npm ci`, `npm run build`, `npm test`, `npm run audit:publish`. Default checks never use live state.
+1. Use a clean Windows checkout. Run `npm ci`, `npm run build`, `npm run test:panel`, `npm test` and `npm run audit:publish`. Panel tests use synthetic state and render previews under `build/`. The Windows archive includes `build/RemoteVibe.exe` and excludes the previews, compiler helpers and test fixtures.
 2. Verify source/asset hashes in upstream.lock.json, upstream MIT notice, dependency lock and selected public-file manifest. Never commit official extracted code, credentials, logs or account-specific cloud configuration.
 3. Build unsigned APK in CI and locally. Locally sign using `android/README.md` and a separate project key outside Git/CI. Verify signature, package name, blank gateway and SHA-256. Inspect release archives separately from Git source.
 4. Run explicit native acceptance and record exact tested versions in compatibility.md. Label phone/provider cases not actually exercised. Never carry prototype evidence into a new version as if re-tested.

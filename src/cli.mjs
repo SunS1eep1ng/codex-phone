@@ -24,7 +24,11 @@ import {
   launchUninstallCleanup,
 } from "../scripts/uninstall-cleanup.mjs";
 import { serve, control } from "./service.mjs";
-import { createShortcuts, powershell } from "./windows.mjs";
+import {
+  createShortcuts,
+  removeShortcuts,
+  assertPanelClosed,
+} from "./windows.mjs";
 import { deployCloudflare, probeRelay } from "./relay.mjs";
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const cli = new Command()
@@ -328,6 +332,7 @@ cli.command("uninstall").action(async () => {
   const { config, dir, installation } = await ctx();
   const paths = installationPaths(dir);
   return withFileLock(paths.lock, async () => {
+    await assertPanelClosed(dir, config.deviceId);
     await stopOwned(config);
     const loaded = await readJSON(join(dir, "config.json"), null);
     if (loaded?.deviceId !== config.deviceId)
@@ -336,10 +341,7 @@ cli.command("uninstall").action(async () => {
       bootstrapRoot: installation.pointer?.bootstrapRoot || root,
       sourceFile: join(root, "scripts/uninstall-cleanup.mjs"),
     });
-    if (process.platform === "win32")
-      await powershell(
-        `$f=Join-Path ([Environment]::GetFolderPath('Programs')) 'codex-phone';$s=New-Object -ComObject WScript.Shell;$stateArg='"'+${"'" + dir.replaceAll("'", "''") + "'"}+'"';if(Test-Path -LiteralPath $f){Get-ChildItem -LiteralPath $f -Filter '*.lnk'|ForEach-Object {$link=$s.CreateShortcut($_.FullName);if($link.Description -eq 'codex-phone managed companion' -and $link.Arguments.Contains($stateArg)){Remove-Item -LiteralPath $_.FullName}}}`,
-      );
+    await removeShortcuts(root, dir);
     for (const name of [
       "config.json",
       "phones.json",

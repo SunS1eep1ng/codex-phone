@@ -39,7 +39,7 @@ function fixture({ initial = true } = {}) {
       ],
     },
   ];
-  let hostListener;
+  let hostListener, recentListener;
   const remote = {
     dup() {
       return this;
@@ -50,8 +50,10 @@ function fixture({ initial = true } = {}) {
     },
     subscribe(request) {
       subscriptions.push(request);
-      if (request.type === "host" && initial)
-        queueMicrotask(() => request.listener(entries));
+      if (request.type === "host") {
+        recentListener = request.listener;
+        if (initial) queueMicrotask(() => request.listener(entries));
+      }
       return lease(request.event || request.type);
     },
     async getConversation() {
@@ -98,6 +100,8 @@ function fixture({ initial = true } = {}) {
   return {
     context,
     start,
+    service,
+    recent: (snapshot) => recentListener(snapshot),
     remote,
     entries,
     subscriptions,
@@ -106,6 +110,51 @@ function fixture({ initial = true } = {}) {
     host: (value) => hostListener(value),
   };
 }
+
+test("numeric Desktop entries reuse the loaded registry and preserve unchanged rows across partial snapshots", async () => {
+  const f = fixture({ initial: false });
+  const entry = "app://-/assets/1234.abcdef1234.js";
+  const runtime = () => {
+    throw Error("module factories must not execute");
+  };
+  runtime.c = {
+    unused: { exports: { appServices: {} } },
+    ready: { exports: { appServices: { appServerManagers: f.service } } },
+  };
+  const loaded = [];
+  f.context.document = { scripts: [{ type: "module", src: entry }] };
+  f.context.loadModule = async (url) => {
+    loaded.push(url);
+    return { __webpack_require__: runtime };
+  };
+  const started = f.start({
+    timeoutMs: 1000,
+    moduleUrls: [
+      "app://-/assets/async/1234.abcdef1234.js",
+      "app://-/assets/123.abcdef1234.js",
+      "https://example.test/1234.abcdef1234.js",
+      entry,
+    ],
+  });
+  await tick();
+  const row = (id) => ({ summary: { conversationId: id } });
+  f.recent({ ids: ["a", "b"], rows: [row("b"), row("a")] });
+  assert.equal((await started).kind, "desktop-service-rpc");
+  assert.deepEqual(loaded, [entry]);
+  const manager = f.context.synthetic_manager;
+  const ids = () => Array.from(manager.getRecentConversations(), (e) => e.id);
+  assert.deepEqual(ids(), ["a", "b"]);
+  f.recent({ rows: [{ ...row("a"), isResponseInProgress: true }] });
+  assert.equal(manager.isConversationStreaming("a"), true);
+  assert.deepEqual(ids(), ["a", "b"]);
+  f.recent({ ids: ["b", "a"], rows: [] });
+  assert.deepEqual(ids(), ["b", "a"]);
+  f.recent({ ids: ["a"], rows: [] });
+  assert.equal(manager.getConversation("b"), null);
+  f.recent({ ids: [], rows: [] });
+  assert.deepEqual(ids(), []);
+  manager.dispose();
+});
 
 test("new Desktop manager service continues native RPC without constructing a renderer manager", async () => {
   const f = fixture();
@@ -213,6 +262,9 @@ test("service discovery only imports loaded local application modules and remove
     if (method === "Debugger.enable")
       for (const candidate of [
         url,
+        "app://-/assets/42.abcdef1234.js",
+        "app://-/assets/async/123.abcdef1234.js",
+        "app://-/assets/42.abcdef1234.js?other",
         "https://synthetic.invalid/app-shared-foreign.js",
         "app://-/assets/other.js",
       ])
@@ -221,7 +273,10 @@ test("service discovery only imports loaded local application modules and remove
           params: { url: candidate },
         });
   };
-  assert.deepEqual(await discoverServiceModules(client), [url]);
+  assert.deepEqual(await discoverServiceModules(client), [
+    url,
+    "app://-/assets/42.abcdef1234.js",
+  ]);
   assert.deepEqual(calls, ["Debugger.enable", "Debugger.disable"]);
   assert.equal(client.listenerCount("event"), 0);
 });

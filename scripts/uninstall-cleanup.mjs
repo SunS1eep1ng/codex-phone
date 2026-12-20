@@ -53,7 +53,11 @@ export async function prepareUninstallCleanup(
     stateDir: state,
     deviceId,
     bootstrapRoot: options.bootstrapRoot
-      ? await io.realpath(options.bootstrapRoot)
+      ? await io.realpath(options.bootstrapRoot).catch((error) => {
+          // An installed generation can outlive its original source checkout.
+          if (error.code === "ENOENT") return resolve(options.bootstrapRoot);
+          throw error;
+        })
       : null,
     parentPid: process.pid,
     roots,
