@@ -1,4 +1,4 @@
-import { readFile, writeFile, mkdir, access } from "node:fs/promises";
+import { readFile, writeFile, mkdir, access, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -6,7 +6,13 @@ import { createHash } from "node:crypto";
 import https from "node:https";
 import WebSocket from "ws";
 import { HttpsProxyAgent } from "https-proxy-agent";
-import { httpsOrigin, saveJSON, secret, PhoneError } from "./state.mjs";
+import {
+  httpsOrigin,
+  saveJSON,
+  readJSON,
+  secret,
+  PhoneError,
+} from "./state.mjs";
 import { downloadVerified, lock } from "../scripts/prepare-upstream.mjs";
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 async function remoteFetch(url, options = {}, proxy = "") {
@@ -108,6 +114,11 @@ export async function probeRelay(config) {
     return {
       ok: false,
       code: "relay_unavailable",
+      reason: ["ENOTFOUND", "EAI_AGAIN"].includes(e.cause?.code || e.code)
+        ? "dns"
+        : e.name === "TimeoutError" || /timeout|timed out/i.test(e.message)
+          ? "timeout"
+          : "network",
       message: e.message,
       next: [
         "Check DNS/TLS, tunnel registration and endpoint forwarding; do not change system DNS automatically.",
@@ -492,7 +503,7 @@ export class CloudflareRelay {
 export function runTool(
   executable,
   args,
-  { cwd = root, input, env = {} } = {},
+  { cwd = root, input, env = {}, timeout = 180000, onOutput } = {},
 ) {
   return new Promise((resolve, reject) => {
     const p = spawn(executable, args, {
@@ -506,13 +517,20 @@ export function runTool(
     const timer = setTimeout(() => {
       p.kill();
       reject(Error("CHILD_TIMEOUT"));
-    }, 180000);
+    }, timeout);
     p.on("error", (e) => {
       clearTimeout(timer);
       reject(e);
     });
-    p.stdout.on("data", (b) => (out += b));
-    p.stderr.on("data", (b) => (err += b));
+    p.stdin.on("error", () => {}); // The exit code still reports an early close.
+    p.stdout.setEncoding("utf8").on("data", (b) => {
+      out += b;
+      onOutput?.(out);
+    });
+    p.stderr.setEncoding("utf8").on("data", (b) => {
+      err += b;
+      onOutput?.(err);
+    });
     p.on("close", (code) => {
       clearTimeout(timer);
       code === 0
@@ -525,7 +543,7 @@ export function runTool(
 export async function deployCloudflare(
   config,
   dir,
-  { account, name, namespace },
+  { account, name, namespace, tool = runTool, env = {}, progress = () => {} },
 ) {
   if (!/^[a-f0-9]{32}$/.test(account || ""))
     throw new PhoneError(
@@ -536,14 +554,31 @@ export async function deployCloudflare(
   const work = join(dir, "cloudflare");
   await mkdir(work, { recursive: true });
   const script = join(root, "src/worker-template.mjs");
-  const cf = config.relay.provider === "cloudflare" ? config.relay : {};
+  // A cancelled deployment can have a KV namespace but no reachable Worker.
+  // Keep it separate until the registration secret is installed.
+  const pending = join(work, account + ".pending.json");
+  const previous = await readJSON(pending, null);
+  const cf =
+    previous?.deviceId === config.deviceId &&
+    previous.relay?.accountId === account
+      ? { ...previous.relay }
+      : config.relay.provider === "cloudflare" &&
+          config.relay.accountId === account
+        ? { ...config.relay }
+        : {};
   cf.provider = "cloudflare";
   cf.accountId = account;
   cf.name = name || cf.name || "codex-phone-" + config.deviceId.slice(0, 8);
   cf.registrationSecret ||= secret();
   if (!/^[a-z0-9-]{3,63}$/.test(cf.name)) throw Error("INVALID_WORKER_NAME");
   const path = join(work, "wrangler.json");
-  const wrangler = join(root, "node_modules/wrangler/bin/wrangler.js");
+  const wrangler = join(root, "node_modules/wrangler/wrangler-dist/cli.js");
+  const invoke = (cmd, input) =>
+    tool(process.execPath, [wrangler, ...cmd, ...args], {
+      cwd: work,
+      env,
+      input,
+    });
   const args = ["--config", path];
   const write = () =>
     saveJSON(path, {
@@ -564,33 +599,35 @@ export async function deployCloudflare(
   await write();
   cf.namespaceId = namespace || cf.namespaceId;
   if (!cf.namespaceId) {
-    const output = await runTool(process.execPath, [
-      wrangler,
+    progress("namespace");
+    const output = await invoke([
       "kv",
       "namespace",
       "create",
-      "DESKTOP_ENDPOINTS",
-      ...args,
+      cf.name + "-endpoints",
+      "--update-config=false",
     ]);
     cf.namespaceId =
       /"id"\s*:\s*"([a-f0-9]{32})"/.exec(output)?.[1] ||
       /id\s*=\s*"([a-f0-9]{32})"/.exec(output)?.[1];
     if (!cf.namespaceId) throw Error("KV_ID_NOT_FOUND");
-    await write();
   }
+  if (!/^[a-f0-9]{32}$/.test(cf.namespaceId)) throw Error("INVALID_KV_ID");
+  await saveJSON(pending, { deviceId: config.deviceId, relay: cf });
   await write();
-  config.relay = cf;
-  await saveJSON(join(dir, "config.json"), config);
-  const output = await runTool(process.execPath, [wrangler, "deploy", ...args]);
+  progress("deploy");
+  const output = await invoke(["deploy"]);
   cf.endpoint =
     /https:\/\/[a-z0-9.-]+\.workers\.dev/.exec(output)?.[0] || cf.endpoint;
   if (!cf.endpoint) throw Error("WORKER_URL_NOT_FOUND");
-  await runTool(
-    process.execPath,
-    [wrangler, "secret", "put", "REGISTRATION_SECRET", ...args],
-    { input: cf.registrationSecret + "\n" },
+  progress("register");
+  await invoke(
+    ["secret", "put", "REGISTRATION_SECRET"],
+    cf.registrationSecret + "\n",
   );
+  config.relay = cf;
   await saveJSON(join(dir, "config.json"), config);
+  await unlink(pending).catch(() => {});
   return {
     ok: true,
     endpoint: cf.endpoint,

@@ -60,6 +60,8 @@
     <TextBlock Text="Codex 会话连接" Foreground="#536782" VerticalAlignment="Center"/>
    </StackPanel>
    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,12,0">
+    <Button x:Name="Devices" Style="{StaticResource Link}" Content="我的手机" FontSize="13"/>
+    <Button x:Name="Settings" Style="{StaticResource Link}" Content="连接设置" FontSize="13"/>
     <Button x:Name="Help" Style="{StaticResource Link}" Foreground="#566782">
      <StackPanel Orientation="Horizontal">
       <TextBlock VerticalAlignment="Center" Text="使用帮助" FontSize="13"/>
@@ -191,7 +193,8 @@
    </Border>
   </Grid>
   <DockPanel Margin="31,0,31,0" Height="54" VerticalAlignment="Bottom" LastChildFill="False">
-   <TextBlock x:Name="Hint" Style="{StaticResource Hint}" VerticalAlignment="Center" Text="关闭窗口后，应用会留在系统托盘。"/>
+   <CheckBox x:Name="AutoStart" VerticalAlignment="Center" FontSize="13" Foreground="#465E82" Content="登录 Windows 时启动" ToolTip="登录时最小化到托盘。手动暂停的服务会保持暂停。" Margin="0,0,24,0"/>
+   <TextBlock x:Name="Hint" MaxWidth="450" TextTrimming="CharacterEllipsis" Style="{StaticResource Hint}" VerticalAlignment="Center" Text="关闭窗口后，应用会留在系统托盘。"/>
    <TextBlock x:Name="Time" DockPanel.Dock="Right" Style="{StaticResource Hint}" VerticalAlignment="Center"/>
   </DockPanel>
   <Grid x:Name="Overlay" Background="#730B1937" Visibility="Collapsed">
@@ -202,6 +205,34 @@
       <Button x:Name="CloseDialog" Style="{StaticResource Link}" DockPanel.Dock="Right" Content="关闭" Foreground="#506488"/>
      </DockPanel>
      <TextBlock x:Name="Explanation" TextWrapping="Wrap" Margin="0,12,0,0" Foreground="#455D7C" LineHeight="24"/>
+     <StackPanel x:Name="SettingsBox" Visibility="Collapsed" Margin="0,18,0,0">
+      <StackPanel Orientation="Horizontal">
+       <RadioButton x:Name="Cloud" Content="Cloudflare  ·  无需自备域名" GroupName="Provider" IsChecked="True" Margin="0,0,30,0"/>
+       <RadioButton x:Name="Custom" Content="已有 HTTPS 中继" GroupName="Provider"/>
+      </StackPanel>
+      <StackPanel x:Name="CustomBox" Visibility="Collapsed" Margin="0,16,0,0">
+       <TextBlock Text="公网地址，例如 https://phone.example.com" Style="{StaticResource Hint}"/>
+       <TextBox x:Name="Origin" MaxLength="512" Padding="10,7" BorderBrush="#CBD6E9" Margin="0,5,0,0"/>
+      </StackPanel>
+      <StackPanel x:Name="CloudBox" Margin="0,14,0,0">
+       <TextBlock x:Name="CloudHint" TextWrapping="Wrap" Style="{StaticResource Hint}" LineHeight="21"/>
+       <DockPanel Margin="0,9,0,0">
+        <Button x:Name="Authorize" Content="授权 Cloudflare" DockPanel.Dock="Left" Margin="0,0,12,0"/>
+        <ComboBox x:Name="Account" VerticalContentAlignment="Center" Padding="8,5" FontSize="13" ToolTip="选择中继部署账号"/>
+       </DockPanel>
+      </StackPanel>
+      <TextBlock Text="本应用代理（可选）   ·   例如 http://localhost:8080" Margin="0,15,0,0" Style="{StaticResource Hint}"/>
+      <TextBox x:Name="Proxy" Padding="10,7" MaxLength="256" BorderBrush="#CBD6E9" Margin="0,5,0,0"/>
+      <DockPanel Margin="0,18,0,0" LastChildFill="False">
+       <Button x:Name="SaveSetup" DockPanel.Dock="Right" Style="{StaticResource Action}" Content="保存并启动"/>
+       <Button x:Name="CloudLoginPage" DockPanel.Dock="Left" Style="{StaticResource Link}" Visibility="Collapsed" Content="重新打开授权页"/>
+       <ProgressBar x:Name="SetupProgress" Width="124" Height="4" VerticalAlignment="Center" IsIndeterminate="True" Visibility="Collapsed"/>
+      </DockPanel>
+     </StackPanel>
+     <StackPanel x:Name="DeviceBox" Visibility="Collapsed" Margin="0,16,0,0">
+      <ListBox x:Name="PhoneList" MaxHeight="164" MinHeight="60" BorderBrush="#DBE5F7" Padding="6" ScrollViewer.HorizontalScrollBarVisibility="Auto"/>
+      <Button x:Name="Revoke" Foreground="#AD392E" HorizontalAlignment="Right" Margin="0,14,0,0" Content="解除所选授权"/>
+     </StackPanel>
      <Grid x:Name="CodeBox" Margin="0,20,0,0" Visibility="Collapsed">
       <Grid.ColumnDefinitions><ColumnDefinition Width="244"/><ColumnDefinition Width="28"/><ColumnDefinition/></Grid.ColumnDefinitions>
       <Border CornerRadius="12" BorderBrush="#DCE4F2" BorderThickness="1" Padding="5" Height="244">

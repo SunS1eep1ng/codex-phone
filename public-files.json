@@ -79,6 +79,7 @@
     "src/mobile.css",
     "src/mobile.js",
     "src/native.mjs",
+    "src/onboarding.mjs",
     "src/operations.mjs",
     "src/pairing.mjs",
     "src/relay.mjs",
@@ -106,6 +107,7 @@
     "tests/install-recovery.test.mjs",
     "tests/native-bootstrap.test.mjs",
     "tests/native-lifecycle.test.mjs",
+    "tests/onboarding.test.mjs",
     "tests/operations.test.mjs",
     "tests/pairing.test.mjs",
     "tests/panel-adapter.test.mjs",
@@ -124,6 +126,7 @@
     "windows/Brand.cs",
     "windows/Main.xaml",
     "windows/Panel.cs",
+    "windows/Settings.cs",
     "windows/Setup.cs",
     "windows/Setup.manifest",
     "windows/Shortcut.cs"

@@ -345,6 +345,7 @@ cli.command("uninstall").action(async () => {
     for (const name of [
       "config.json",
       "phones.json",
+      "panel.json",
       "runtime.json",
       "service.lock",
       "pairing.html",

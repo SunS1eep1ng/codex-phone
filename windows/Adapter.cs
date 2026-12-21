@@ -17,6 +17,24 @@ namespace RemoteVibe
         public long expiresAt { get; set; }
     }
 
+    internal sealed class Entry
+    {
+        public string id { get; set; }
+        public string name { get; set; }
+        public long createdAt { get; set; }
+        public override string ToString() {
+            if (createdAt <= 0 || createdAt > 253402300799999L) return name;
+            return name + "   ·   " + DateTimeOffset.FromUnixTimeMilliseconds(createdAt).LocalDateTime.ToString("yyyy-MM-dd HH:mm") +
+                "   ·   " + id.Substring(0, Math.Min(6,id.Length));
+        }
+    }
+
+    internal sealed class Progress
+    {
+        public string stage { get; set; }
+        public string code { get; set; }
+    }
+
     internal sealed class Status
     {
         public bool ok { get; set; }
@@ -33,6 +51,12 @@ namespace RemoteVibe
         public long phoneUpdatedAt { get; set; }
         public int phoneCount { get; set; }
         public Pairing pairing { get; set; }
+        public Entry[] accounts { get; set; }
+        public Entry[] phones { get; set; }
+        public string provider { get; set; }
+        public string proxy { get; set; }
+        public int gatewayPort { get; set; }
+        public bool login { get; set; }
 
         internal bool HasEndpoint
         {
@@ -51,10 +75,12 @@ namespace RemoteVibe
         readonly string directory = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
         readonly string node, state;
         public readonly string EventName;
+        public readonly bool Login;
 
         internal Adapter(string[] args)
         {
-            for (int i = 0; i < args.Length; i += 2)
+            Login = args.Length > 0 && args[0] == "--login";
+            for (int i = Login ? 1 : 0; i < args.Length; i += 2)
             {
                 if (i + 1 == args.Length) throw new ArgumentException();
                 string path = Path.GetFullPath(args[i + 1]);
@@ -92,6 +118,11 @@ namespace RemoteVibe
         // Never invoke a shell or put credentials in argv, logs, or files.
         internal Task<Status> Run(string action)
         {
+            return Change(action, null, null);
+        }
+
+        internal Task<Status> Change(string action, object input, Action<Progress> progress)
+        {
             return Task.Run(delegate {
                 var script = Path.Combine(directory, "scripts", "panel-adapter.mjs");
                 if (node == null || !File.Exists(node) || !File.Exists(script)) throw new FileNotFoundException();
@@ -100,13 +131,25 @@ namespace RemoteVibe
                     Arguments = Quote(script) + " " + action + (state == null ? "" : " --state " + Quote(state)),
                     CreateNoWindow = true, UseShellExecute = false,
                     RedirectStandardOutput = true, StandardOutputEncoding = Encoding.UTF8,
-                    RedirectStandardError = true
+                    RedirectStandardError = true, StandardErrorEncoding = Encoding.UTF8, RedirectStandardInput = true
                 };
                 using (var process = Process.Start(info))
                 {
                     var stdout = process.StandardOutput.ReadToEndAsync();
+                    process.ErrorDataReceived += (sender, e) => {
+                        if (progress == null || string.IsNullOrEmpty(e.Data) || e.Data.Length > 512) return;
+                        try {
+                            var update = new JavaScriptSerializer().Deserialize<Progress>(e.Data);
+                            if (update != null) progress(update);
+                        } catch (ArgumentException) {} catch (InvalidOperationException) {}
+                    };
                     process.BeginErrorReadLine();
-                    if (!process.WaitForExit(action == "status" ? 14000 : 60000))
+                    if (input != null) {
+                        var bytes = Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(input));
+                        process.StandardInput.BaseStream.Write(bytes,0,bytes.Length);
+                    }
+                    process.StandardInput.Close();
+                    if (!process.WaitForExit(action == "status" ? 14000 : action=="authorize" ? 390000 : action=="configure" ? 600000 : 65000))
                     {
                         // This is the one-shot adapter, never Desktop or the bridge service.
                         if (!process.HasExited) process.Kill();

@@ -78,7 +78,14 @@ class PanelTests
         var other = new Adapter(new[] { "--state", unused + "-other" });
         Assert(adapter.EventName == same.EventName && adapter.EventName != other.EventName, "single-instance scope");
         new Application();
-        using (panel = new Panel(Fake))
+        using (panel = new Panel(Fake, (action,input,progress)=>{
+            calls.Add(action);
+            var synthetic=State("ready",true,"ready","ready");
+            if(action=="authorize")
+                synthetic.accounts=new []{new Entry {name="Studio",id="sample"}};
+            if(action=="revoke") { synthetic.phones=new Entry[0]; synthetic.phoneCount=0; }
+            return Task.FromResult(synthetic);
+        }))
         {
             response = State("service_not_running",false,"unknown","unknown");
             panel.Execute("doctor").GetAwaiter().GetResult();
@@ -138,6 +145,32 @@ class PanelTests
             Assert(!panel.Element<Button>("Pair").IsEnabled, "unsafe relay stays blocked");
             Click("Help");
             Capture("help");
+            Click("CloseDialog");
+            response=State("relay_not_configured",false,"unknown","unknown");
+            response.endpoint="";
+            response.phoneCount=0;
+            panel.Apply(response,"doctor");
+            Assert(Text("PrimaryLabel")=="设置连接","first run has a clear action");
+            Capture("welcome");
+            Click("Primary");
+            Assert(panel.Element<StackPanel>("CloudBox").IsVisible || panel.Element<StackPanel>("CloudBox").Visibility==Visibility.Visible,"first run cloud");
+            Click("SaveSetup");
+            Assert(panel.Element<ComboBox>("Account").SelectedIndex==0,"single account preselected");
+            Capture("cloud");
+            panel.Element<RadioButton>("Custom").IsChecked=true;
+            Assert(panel.Element<StackPanel>("CustomBox").Visibility==Visibility.Visible,"provided endpoint form");
+            Capture("custom");
+            panel.Element<RadioButton>("Cloud").IsChecked=true;
+            response=State("ready",true,"ready","ready");
+            response.phones=new []{new Entry {name="Mate 70",id="example-id",createdAt=1234567890000}};
+            Click("SaveSetup");
+            Assert(calls[calls.Count-3]=="configure"&&calls[calls.Count-2]=="start"&&calls[calls.Count-1]=="doctor","configure then connect and verify");
+            Click("Devices");
+            Capture("devices");
+            Click("Revoke");
+            Assert(!calls.Contains("revoke"),"revocation requires confirmation");
+            Click("Revoke");
+            Assert(calls[calls.Count-1]=="revoke"&&panel.Element<ListBox>("PhoneList").Items.Count==0,"revocation updates the list");
             Click("CloseDialog");
         }
         Console.WriteLine("Panel: {0} checks passed.", passed);

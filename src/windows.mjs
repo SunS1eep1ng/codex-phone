@@ -3,7 +3,7 @@ import { basename, dirname, join } from "node:path";
 import { lstat, open } from "node:fs/promises";
 import { promisify } from "node:util";
 import net from "node:net";
-import { pathKey, PhoneError, readJSON } from "./state.mjs";
+import { pathKey, PhoneError, readJSON, saveJSON } from "./state.mjs";
 import { readActiveInstallation } from "../scripts/install-pointer.mjs";
 const exec = promisify(execFile);
 export async function powershell(script, args = []) {
@@ -168,25 +168,35 @@ async function manageShortcuts(mode, root, dir, options) {
   const programs = options.programsDir
     ? quote(options.programsDir)
     : "([Environment]::GetFolderPath('Programs'))";
-  const entries = [
-    ...["start", "pair"].map((action) => ({
-      name: action === "start" ? "Codex Phone" : "Codex Phone Pair",
-      action,
-      target: join(process.env.SystemRoot, "System32", "wscript.exe"),
-      args: `"${join(root, "scripts", "launch.vbs")}" "${root}" "${dir}" ${action} "${runtime}"`,
-    })),
-    {
-      name: "远程vibe",
-      action: "panel",
-      target: join(root, "build", "RemoteVibe.exe"),
-      args: `--state "${dir}" --node "${runtime}"`,
-    },
-  ];
+  const login = options.loginOnly === true;
+  const entries = login
+    ? [
+        {
+          name: "RemoteVibe",
+          action: "panel",
+          target: join(root, "build", "RemoteVibe.exe"),
+          args: '--login --state "' + dir + '" --node "' + runtime + '"',
+        },
+      ]
+    : [
+        ...["start", "pair"].map((action) => ({
+          name: action === "start" ? "Codex Phone" : "Codex Phone Pair",
+          action,
+          target: join(process.env.SystemRoot, "System32", "wscript.exe"),
+          args: `"${join(root, "scripts", "launch.vbs")}" "${root}" "${dir}" ${action} "${runtime}"`,
+        })),
+        {
+          name: "远程vibe",
+          action: "panel",
+          target: join(root, "build", "RemoteVibe.exe"),
+          args: `--state "${dir}" --node "${runtime}"`,
+        },
+      ];
   const encoded = Buffer.from(JSON.stringify(entries)).toString("base64");
   await powershell(String.raw`
     $ErrorActionPreference='Stop'
     $mode=${quote(mode)}
-    $folder=Join-Path ${programs} 'codex-phone'
+    $folder=${login ? (options.programsDir ? quote(join(options.programsDir, "Startup")) : "([Environment]::GetFolderPath('Startup'))") : "Join-Path " + programs + " 'codex-phone'"}
     $backup=${quote(join(root, "build", "menu-rollback"))}
     $entries=ConvertFrom-Json ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${encoded}')))
     $state=[regex]::Escape(${quote(dir)})
@@ -210,7 +220,7 @@ async function manageShortcuts(mode, root, dir, options) {
       if ($exists) {
         $owned=$link.Description -eq $description
         if ($entry.action -eq 'panel') {
-          $owned=$owned -and [IO.Path]::GetFileName($link.TargetPath) -eq 'RemoteVibe.exe' -and $link.Arguments -match ('^--state "'+$state+'" --node "[^"]+"$')
+          $owned=$owned -and [IO.Path]::GetFileName($link.TargetPath) -eq 'RemoteVibe.exe' -and $link.Arguments -match ('^${login ? "--login " : ""}--state "'+$state+'" --node "[^"]+"$')
         } else {
           $owned=$owned -and [IO.Path]::GetFileName($link.TargetPath) -eq 'wscript.exe' -and $link.Arguments -match ('^"[^"]+\\scripts\\launch\.vbs" "[^"]+" "'+$state+'" '+$entry.action+' "[^"]+"$')
         }
@@ -269,12 +279,37 @@ export async function createShortcuts(root, dir, options = {}) {
     dir,
     options,
   );
+  if ((await readJSON(join(dir, "panel.json"), {})).login)
+    await manageShortcuts(
+      options.activationToken ? "activate" : "create",
+      root,
+      dir,
+      { ...options, loginOnly: true },
+    );
 }
 export async function restoreShortcuts(root, dir, options = {}) {
   await manageShortcuts("restore", root, dir, options);
+  if ((await readJSON(join(dir, "panel.json"), {})).login)
+    await manageShortcuts("restore", root, dir, {
+      ...options,
+      loginOnly: true,
+    });
 }
 export async function removeShortcuts(root, dir, options = {}) {
   await manageShortcuts("remove", root, dir, options);
+  if ((await readJSON(join(dir, "panel.json"), {})).login)
+    await manageShortcuts("remove", root, dir, { ...options, loginOnly: true });
+}
+export async function setLoginStartup(root, dir, login, options = {}) {
+  if (process.platform !== "win32" || typeof login !== "boolean")
+    throw new PhoneError("invalid_action");
+  const active = await readActiveInstallation(dir, { fallbackRoot: root });
+  if (!active.managed) throw new PhoneError("installation_invalid");
+  await manageShortcuts(login ? "create" : "remove", active.root, dir, {
+    ...options,
+    loginOnly: true,
+  });
+  await saveJSON(join(dir, "panel.json"), { login });
 }
 
 export async function assertPanelClosed(dir, deviceId, options = {}) {

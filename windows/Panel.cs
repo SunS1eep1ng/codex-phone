@@ -19,7 +19,7 @@ using Forms = System.Windows.Forms;
 
 namespace RemoteVibe
 {
-    internal sealed class Panel : IDisposable
+    internal sealed partial class Panel : IDisposable
     {
         [STAThread]
         public static int Main(string[] args)
@@ -32,14 +32,14 @@ namespace RemoteVibe
                 {
                     if (!first) { wake.Set(); return 0; }
                     var app = new Application();
-                    using (var panel = new Panel(adapter.Run))
+                    using (var panel = new Panel(adapter.Run,adapter.Change))
                     {
                         var waiter = ThreadPool.RegisterWaitForSingleObject(wake, delegate {
                             panel.Window.Dispatcher.BeginInvoke(new Action(panel.Show));
                         }, null, Timeout.Infinite, false);
                         try
                         {
-                            panel.Start();
+                            panel.Start(adapter.Login);
                             return app.Run(panel.Window);
                         }
                         finally { waiter.Unregister(null); }
@@ -82,9 +82,10 @@ namespace RemoteVibe
         void Visible(string name, bool yes) { Element<FrameworkElement>(name).Visibility = yes ? Visibility.Visible : Visibility.Collapsed; }
         void Click(string name, Action action) { Button(name).Click += delegate { action(); }; }
 
-        internal Panel(Func<string, Task<Status>> command)
+        internal Panel(Func<string, Task<Status>> command, Func<string,object,Action<Progress>,Task<Status>> changeCommand = null)
         {
             run = command;
+            change = changeCommand;
             var assembly = typeof(Panel).Assembly;
             using (var stream = assembly.GetManifestResourceStream("Main.xaml"))
                 Window = (Window)XamlReader.Load(stream);
@@ -104,6 +105,7 @@ namespace RemoteVibe
             Click("Minimize", () => Window.WindowState = WindowState.Minimized);
             Click("Hide", Hide);
             Click("Help", Help);
+            WireSettings();
             Click("Primary", () => ActionFor(primary));
             Click("Secondary", () => ActionFor(secondary));
             Click("Check", () => Request("doctor"));
@@ -124,7 +126,7 @@ namespace RemoteVibe
             timer.Tick += delegate { Tick(); };
         }
 
-        void Start()
+        void Start(bool login)
         {
             var menu = new Forms.ContextMenuStrip();
             menu.Items.Add("打开远程vibe", null, delegate { Show(); });
@@ -136,7 +138,12 @@ namespace RemoteVibe
             menu.Items.Add("退出面板（服务保持原状）", null, delegate { exiting = true; Window.Close(); });
             tray = new Forms.NotifyIcon { Icon = icon, Text = "远程vibe · 检查中", ContextMenuStrip = menu, Visible = true };
             tray.MouseClick += (sender, e) => { if (e.Button == Forms.MouseButtons.Left) Show(); };
-            Window.ContentRendered += delegate { if (!timer.IsEnabled) { timer.Start(); Request("doctor"); } };
+            Window.ContentRendered += delegate {
+                if (timer.IsEnabled) return;
+                timer.Start();
+                if (login) { hideTip=false; Window.Hide(); Request("login"); }
+                else Request("doctor");
+            };
         }
 
         void Show()
@@ -199,6 +206,7 @@ namespace RemoteVibe
                 return;
             }
             if (busy || DialogOpen) return;
+            if (action=="settings") { Settings(); return; }
             if (action == "wait")
             {
                 waitUntil = Now.AddMinutes(5);
@@ -229,11 +237,12 @@ namespace RemoteVibe
 
         internal void CloseDialog()
         {
+            if (changing) return;
             ticket++;
             pairing = null;
             Label("Digits").Text = Label("Endpoint").Text = "";
             Element<Image>("QR").Source = null;
-            foreach (string name in new[] { "Overlay", "CodeBox", "AddressBox", "ConfirmRow" }) Visible(name, false);
+            foreach (string name in new[] { "Overlay", "CodeBox", "AddressBox", "ConfirmRow", "SettingsBox", "DeviceBox" }) Visible(name, false);
             foreach (string name in new[] { "Bar", "Hero", "Cards" }) Element<FrameworkElement>(name).IsEnabled = true;
             SetButtons();
         }
@@ -312,8 +321,9 @@ namespace RemoteVibe
                 Label("Hint").Text = "本次等待已结束。需要自动重开时，请再次点「等待重开」。";
             }
             if (busy || Now < next) return;
+            if (DialogOpen && pairing==null) return;
             bool check = !Armed && (last.running || last.code == "adapter_failed" || startingUntil > Now) &&
-                (Now - lastDoctor).TotalSeconds >= (Window.IsVisible ? 75 : 240);
+                (Now - lastDoctor).TotalSeconds >= (!verified && Window.IsVisible ? 10 : Window.IsVisible ? 75 : 240);
             Request(check ? "doctor" : "status");
         }
 
@@ -367,7 +377,7 @@ namespace RemoteVibe
             catch
             {
                 lastDoctor = Now;
-                Apply(new Status { code = "adapter_failed", message = "请确认 Node.js 和程序文件完整，然后重新检查。" }, "error");
+                Apply(new Status { code = "adapter_failed", message = "请重新检查，若仍无响应请打开安装包选择更新或修复。" }, "error");
                 if (action == "pair" && ticket == current)
                     Dialog("未能读取配对码", "本机服务响应异常。请先检查连接。", "如果已生成新码，原来的配对码可能已失效。");
             }
@@ -409,10 +419,10 @@ namespace RemoteVibe
                 lastDoctor = DateTime.MinValue;
             if (!data.running || data.relay != "ready") relayVerified = false;
             if (!relayVerified || data.native != "ready") verified = false;
-            if ((action == "start" || action == "resume") && data.ok)
-                startingUntil = Now.AddSeconds(30);
-            if (data.native == "ready" || action == "stop" || data.code == Waiting) startingUntil = DateTime.MinValue;
-            if (action == "doctor" && startingUntil > Now) lastDoctor = Now.AddSeconds(-70);
+            if ((action == "start" || action == "resume" || action=="login") && data.ok)
+                startingUntil = Now.AddSeconds(45);
+            if (verified || action == "stop" || data.code == Waiting || data.code=="desktop_not_installed" || data.code=="authentication_boundary_failed") startingUntil = DateTime.MinValue;
+            if (action == "doctor" && startingUntil > Now) lastDoctor = Now.AddSeconds(Window.IsVisible ? -7 : -234);
             last = data;
             if (pairing != null && action != "pair")
             {
@@ -479,8 +489,13 @@ namespace RemoteVibe
                     explanation = last.code == Waiting ? "点击「等待重开」，再正常退出 Codex，包括托盘图标。面板会帮你重新打开。" : "启动 Codex 后，面板会检查能否读取电脑上的会话。";
                 }
             }
-            else if (last.code == "setup_required" || last.code == "relay_not_configured" || last.code == "gateway_unconfigured")
-                title = "需要完成连接设置";
+            else if (last.code == "relay_not_configured" || last.code == "gateway_unconfigured") {
+                title = "让手机找到这台电脑";
+                badge = "首次连接";
+                explanation = "设置外网入口后，用手机扫码连接电脑上的 Codex。";
+                primary = "settings";
+                secondary = "help";
+            }
             else if (last.running && (last.code == "running" || last.code == "pair_ready" || last.code == "pairing_ready"))
             {
                 title = "正在检查连接";
@@ -510,6 +525,7 @@ namespace RemoteVibe
                 "首次连接时，在手机上打开远程vibe，扫描这台电脑生成的配对码。";
             Label("Hint").Text = "关闭窗口后，应用会留在系统托盘。";
             Label("Time").Text = "更新于 " + DateTime.Now.ToString("HH:mm:ss");
+            AutoStart.IsChecked=last.login;
             TrayState(ready ? "服务已开启 · 可以连接" : paused ? badge : title, ready, !paused);
             SetButtons();
         }
@@ -523,6 +539,7 @@ namespace RemoteVibe
                 case "wait": return "等待重开";
                 case "cancel": return "取消等待";
                 case "help": return "使用帮助";
+                case "settings": return "设置连接";
                 default: return "检查连接";
             }
         }
@@ -534,6 +551,9 @@ namespace RemoteVibe
             Button("Primary").IsEnabled = primary != null && (!busy || primary == "cancel");
             Button("Secondary").IsEnabled = !busy;
             Button("Check").IsEnabled = !busy;
+            Button("Settings").IsEnabled = !busy && last.code!="setup_required";
+            Button("Devices").IsEnabled = !busy;
+            AutoStart.IsEnabled=!busy&&last.code!=null&&last.code!="setup_required"&&!DialogOpen;
             Button("Pair").IsEnabled = Button("RefreshQR").IsEnabled = !busy && allowPair;
             Button("Address").IsEnabled = last.HasEndpoint;
             Label("CheckLabel").Text = busy ? "检查中…" : "重新检查";

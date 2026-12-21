@@ -17,6 +17,7 @@ import {
   assertPanelClosed,
   powershell,
   removeShortcuts,
+  setLoginStartup,
 } from "../src/windows.mjs";
 import { commandRunner, performInstall } from "./install-transaction.mjs";
 import { readActiveInstallation } from "./install-pointer.mjs";
@@ -117,6 +118,13 @@ async function verify() {
       sessions: [],
     };
     await saveJSON(join(dir, "phones.json"), phones);
+    const startup = join(menu, "Startup", "RemoteVibe.lnk");
+    await assert.rejects(fs.access(startup));
+    await setLoginStartup(first.root, dir, true, {
+      programsDir: menu,
+      runtime: join(first.root, "runtime/node.exe"),
+    });
+    await fs.access(startup);
     const second = await install(dir, menu);
     assert.equal(second.previous, first.root);
     assert.equal(
@@ -131,15 +139,19 @@ async function verify() {
     );
     const target = JSON.parse(
       await powershell(
-        "Get-Item -LiteralPath '" +
+        "$ErrorActionPreference='Stop'; Add-Type -LiteralPath '" +
+          join(sourceRoot, "windows/Shortcut.cs").replaceAll("'", "''") +
+          "'; $s=[RemoteVibe.Shortcut]::new('" +
           link +
-          "' -ErrorAction Stop | Out-Null; $s=(New-Object -ComObject WScript.Shell).CreateShortcut('" +
-          link +
-          "'); ConvertTo-Json -Compress @($s.TargetPath,$s.Arguments)",
+          "'); $login=[RemoteVibe.Shortcut]::new('" +
+          startup.replaceAll("'", "''") +
+          "'); ConvertTo-Json -Compress @($s.TargetPath,$s.Arguments,$login.TargetPath,$login.Arguments)",
       ),
     );
     assert.equal(target[0], second.panel);
     assert(target[1].includes(runtime));
+    assert.equal(target[2], second.panel);
+    assert.ok(target[3].startsWith("--login ") && target[3].includes(runtime));
     const check = async (args) => {
       const r = await commandRunner(runtime, args, {
         cwd: second.root,
@@ -190,6 +202,7 @@ async function verify() {
     );
     assert.equal(tunnel.code, 0);
     await removeShortcuts(second.root, dir, { programsDir: menu, runtime });
+    await assert.rejects(fs.access(startup));
     assert.equal((await fs.readdir(join(menu, "codex-phone"))).length, 0);
     const cleanup = await prepareUninstallCleanup(dir, identity.deviceId, {
       bootstrapRoot: sourceRoot,

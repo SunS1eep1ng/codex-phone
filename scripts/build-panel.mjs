@@ -59,6 +59,7 @@ compile(
   "build/Version.cs",
   "windows/Adapter.cs",
   "windows/Panel.cs",
+  "windows/Settings.cs",
 );
 if (process.argv.includes("--test")) {
   const qr = (await import("qrcode-generator")).default(0, "M");

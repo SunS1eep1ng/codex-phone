@@ -15,12 +15,39 @@ import {
   stateRoot,
 } from "../src/state.mjs";
 import { readActiveInstallation } from "./install-pointer.mjs";
+import { accounts, configureRelay, proxyOrigin } from "../src/onboarding.mjs";
+import { setLoginStartup } from "../src/windows.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const messages = new Map(
   Object.entries({
     invalid_action: "请选择受支持的面板操作。",
-    setup_required: "请先运行 Install.ps1 完成安装，再配置 HTTPS 中继。",
+    setup_required: "请先双击安装程序完成安装。",
+    configuration_requires_stop: "请先暂停服务，修改连接后再重新开启。",
+    invalid_endpoint: "请填写完整的 HTTPS 地址，去掉路径、账号和参数。",
+    invalid_proxy:
+      "请使用 HTTP 或 HTTPS 代理地址和端口，不要包含账号、路径或参数。",
+    cloud_login_required:
+      "请先授权 Cloudflare，再选择账户。如已授权，请检查网络和账号权限。",
+    cloud_login_failed:
+      "授权已取消、过期或网络无法连接。请检查代理，再重新授权。",
+    cloud_subdomain_required:
+      "请在 Cloudflare 的 Workers & Pages 设置中开通免费的 workers.dev 子域名，然后重试。",
+    cloud_deploy_failed:
+      "发布失败。请检查网络、账号权限及 workers.dev 子域名，再点击重试。已保存的地址存储会继续使用。",
+    cloud_accounts: "请选择发布中继的 Cloudflare 账号。",
+    configured: "连接设置已保存。开启服务后会自动检查。",
+    login_saved: "登录启动设置已保存。",
+    login_failed: "无法更新 Windows 启动入口，请检查启动文件夹权限。",
+    phone_revoked: "已解除手机授权。",
+    phone_not_found: "手机授权已发生变化，请刷新后重试。",
+    tunnel_starting: "正在建立外网隧道，请稍候。若长时间未连通，请检查代理。",
+    tunnel_recovering: "隧道已失效，正在自动重建。手机无需重新配对。",
+    tunnel_registration_failed:
+      "隧道地址注册失败，请检查中继设置、代理和网络。",
+    relay_dns_failed:
+      "电脑无法解析中继域名。请检查网络或在连接设置里填写代理。",
+    relay_timeout: "外网检查超时，请确认电脑和手机都能访问中继地址。",
     configuration_invalid: "无法验证本机配置，请检查安装目录和设备身份。",
     installation_invalid: "安装版本尚未就绪，请重新运行安装或更新脚本。",
     service_not_running: "服务已停止。启动后即可连接这台电脑。",
@@ -60,6 +87,7 @@ const state = {
   deviceName: "",
   endpoint: "",
   canStop: false,
+  phones: [],
 };
 const report = (code, ok = false) => ({
   ...state,
@@ -73,6 +101,13 @@ function summarizePhones(phones) {
   const now = Date.now();
   const active = phones.filter((p) => !p.revokedAt && p.expiresAt > now);
   state.phoneCount = active.length;
+  state.phones = active
+    .filter((p) => typeof p.phoneId === "string")
+    .map((p) => ({
+      id: p.phoneId,
+      name: label(p.name) || "Android",
+      createdAt: Number(p.createdAt) || 0,
+    }));
   const latest = active.sort((a, b) => b.createdAt - a.createdAt)[0];
   state.phoneName = label(latest?.name);
   state.phoneUpdatedAt = Number(latest?.createdAt) || 0;
@@ -145,7 +180,19 @@ async function pair(config, activeRoot) {
 
 async function panel([action, flag, path, ...extra]) {
   if (
-    !["status", "doctor", "start", "stop", "pair"].includes(action) ||
+    ![
+      "status",
+      "doctor",
+      "start",
+      "stop",
+      "pair",
+      "login",
+      "accounts",
+      "authorize",
+      "configure",
+      "startup",
+      "revoke",
+    ].includes(action) ||
     (flag !== undefined &&
       (flag !== "--state" || !path || path.startsWith("--"))) ||
     extra.length
@@ -173,6 +220,60 @@ async function panel([action, flag, path, ...extra]) {
   if (config.relay?.endpoint)
     state.endpoint = httpsOrigin(config.relay.endpoint);
   const active = await readActiveInstallation(dir, { fallbackRoot: root });
+  state.provider = config.relay?.provider;
+  state.proxy = config.proxy || "";
+  state.gatewayPort = config.ports.gateway || 0;
+  state.login = (await readJSON(join(dir, "panel.json"), {})).login === true;
+  let input;
+  const progress = (stage, code) =>
+    console.error(JSON.stringify({ stage, code }));
+  if (
+    ["accounts", "authorize", "configure", "startup", "revoke"].includes(action)
+  ) {
+    let data = "";
+    process.stdin.setEncoding("utf8");
+    for await (const chunk of process.stdin) {
+      data += chunk;
+      if (data.length > 8192) return report("invalid_action");
+    }
+    input = JSON.parse(data);
+    if (!input || typeof input !== "object") return report("invalid_action");
+    if (action === "startup") {
+      try {
+        await setLoginStartup(active.root, dir, input.login);
+      } catch {
+        return report("login_failed");
+      }
+      state.login = input.login;
+      return report("login_saved", true);
+    }
+    if (action === "accounts" || action === "authorize") {
+      const list = await accounts(active.root, dir, proxyOrigin(input.proxy), {
+        login: action === "authorize",
+        progress,
+      });
+      return { ...report("cloud_accounts", true), accounts: list };
+    }
+    if (action === "configure") {
+      const saved = await configureRelay(active.root, dir, config, input, {
+        progress,
+      });
+      return {
+        ...report("configured", true),
+        endpoint: saved.relay.endpoint,
+        provider: saved.relay.provider,
+        proxy: saved.proxy,
+        gatewayPort: saved.ports.gateway,
+      };
+    }
+  }
+  if (action === "login") {
+    const paused = await readJSON(join(dir, "supervisor-stop.json"), null);
+    action =
+      state.login && paused?.deviceId !== config.deviceId && state.endpoint
+        ? "start"
+        : "status";
+  }
   if (action === "start" || action === "stop") {
     if (action === "start" && !state.endpoint)
       return report("relay_not_configured");
@@ -184,6 +285,7 @@ async function panel([action, flag, path, ...extra]) {
     )
       return report("configuration_invalid");
     config = latest; // The service may have moved to a different loopback port.
+    state.gatewayPort = config.ports.gateway || 0;
   }
   let status, phones;
   try {
@@ -214,6 +316,20 @@ async function panel([action, flag, path, ...extra]) {
       ? status.desktop.code
       : "desktop_unavailable";
   summarizePhones(phones.phones);
+  if (action === "revoke") {
+    if (!state.phones.some((p) => p.id === input.id))
+      return report("phone_not_found");
+    await requestControl(
+      config,
+      "revoke",
+      { phoneId: input.id },
+      { timeout: 6000 },
+    );
+    summarizePhones(
+      (await requestControl(config, "phones", undefined, quick)).phones,
+    );
+    return report("phone_revoked", true);
+  }
   if (action === "pair") return pair(config, active.root);
   if (action !== "doctor") {
     if (!state.endpoint) return report("relay_not_configured");
@@ -238,6 +354,14 @@ async function panel([action, flag, path, ...extra]) {
   if (state.native !== "ready") return report(desktopCode);
   if (!state.endpoint) return report("relay_not_configured");
   if (state.relay !== "ready") {
+    if (relay?.provider === "cloudflare" && !relay.registered) {
+      if (relay.error?.startsWith("TUNNEL_INVALIDATED"))
+        return report("tunnel_recovering");
+      if (relay.error) return report("tunnel_registration_failed");
+      return report("tunnel_starting");
+    }
+    if (relay?.reason === "dns") return report("relay_dns_failed");
+    if (relay?.reason === "timeout") return report("relay_timeout");
     const unsafe =
       relay?.ok === true ||
       [

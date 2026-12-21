@@ -38,7 +38,12 @@ async function fixture(t) {
   };
   const now = Date.now();
   const phones = [
-    { name: "Old phone", createdAt: now - 200, expiresAt: now + 600000 },
+    {
+      phoneId: "one",
+      name: "Old phone",
+      createdAt: now - 200,
+      expiresAt: now + 600000,
+    },
     { name: "新手机", createdAt: now - 100, expiresAt: now + 600000 },
     {
       name: "revoked",
@@ -90,7 +95,7 @@ async function fixture(t) {
     const server = createControl({
       config: { ...config },
       upstream: { attachWebSocket() {} },
-      actions: async (name) => {
+      actions: async (name, body) => {
         state.requests.push(name);
         switch (name) {
           case "status":
@@ -103,6 +108,10 @@ async function fixture(t) {
             };
           case "phones":
             return { phones };
+          case "revoke":
+            phones.find((p) => p.phoneId === body.phoneId).revokedAt =
+              Date.now();
+            return { ok: true };
           case "doctor":
             return {
               ok: state.desktop.ok && state.relay.ok,
@@ -146,6 +155,48 @@ test("panel only accepts a single allowlisted command and never sets up an absen
     assert.equal((await f.run(...args)).code, "invalid_action");
   }
   await assert.rejects(access(f.dir), { code: "ENOENT" });
+});
+
+test("login respects manual pause and a disabled startup preference", async (t) => {
+  const f = await fixture(t);
+  await f.save();
+  assert.equal((await f.run("login")).code, "service_not_running");
+  await saveJSON(join(f.dir, "panel.json"), { login: true });
+  await saveJSON(join(f.dir, "supervisor-stop.json"), {
+    deviceId: f.config.deviceId,
+  });
+  assert.equal((await f.run("login")).code, "service_not_running");
+  assert.deepEqual(f.requests, []);
+});
+
+test("panel accepts private settings on stdin and revokes only the selected active phone", async (t) => {
+  const f = await fixture(t);
+  await f.listen();
+  const run = (action, data) =>
+    new Promise((done, fail) => {
+      const p = execFile(
+        process.execPath,
+        [script, action, "--state", f.dir],
+        { windowsHide: true, timeout: 8000 },
+        (e, stdout) => (e ? fail(e) : done(JSON.parse(stdout))),
+      );
+      p.stdin.end(JSON.stringify(data));
+    });
+  assert.equal(
+    (
+      await run("configure", {
+        provider: "provided",
+        endpoint: "https://other.test",
+      })
+    ).code,
+    "configuration_requires_stop",
+  );
+  assert.equal((await run("revoke", { id: "other" })).code, "phone_not_found");
+  assert.ok(!f.requests.includes("revoke"));
+  const result = await run("revoke", { id: "one" });
+  assert.equal(result.code, "phone_revoked");
+  assert.equal(result.phoneCount, 1);
+  assert.equal(f.requests.filter((x) => x === "revoke").length, 1);
 });
 
 test("status polls authenticated services, excludes revoked and expired phones and never issues pairing codes", async (t) => {
