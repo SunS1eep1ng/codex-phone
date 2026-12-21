@@ -62,6 +62,8 @@ namespace RemoteVibe
                 else if (args[i] == "--state") state = path;
                 else throw new ArgumentException();
             }
+            var runtime = Path.Combine(directory, "runtime", "node.exe");
+            if (node == null && File.Exists(runtime)) node = runtime;
             if (node == null)
             {
                 foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';'))

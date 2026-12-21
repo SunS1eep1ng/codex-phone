@@ -1,4 +1,4 @@
-import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { readFile, writeFile, mkdir, access } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -231,9 +231,18 @@ export class CloudflareRelay {
     }
   }
   async startInner(generation, signal) {
+    const bundled = join(root, "runtime/cloudflared.exe");
+    const destination =
+      this.dependencies.download === downloadVerified &&
+      (await access(bundled).then(
+        () => true,
+        () => false,
+      ))
+        ? bundled
+        : join(this.dir, "bin/cloudflared.exe");
     const exe = await this.dependencies.download(
       lock.cloudflared["windows-x64"],
-      join(this.dir, "bin/cloudflared.exe"),
+      destination,
       { signal },
     );
     if (!this.current(generation) || signal.aborted) return;

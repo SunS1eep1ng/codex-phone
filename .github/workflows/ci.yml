@@ -19,6 +19,7 @@ jobs:
       - run: npm run test:panel
       - run: npm test
       - run: npm run audit:publish
+      - run: npm run build:setup
   android-unsigned:
     runs-on: ubuntu-24.04
     steps:

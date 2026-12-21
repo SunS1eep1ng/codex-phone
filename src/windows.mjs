@@ -164,6 +164,7 @@ const quote = (s) => "'" + s.replaceAll("'", "''") + "'";
 // the Start menu or touch a shortcut belonging to another state directory.
 async function manageShortcuts(mode, root, dir, options) {
   if (process.platform !== "win32") return;
+  const runtime = options.runtime || process.execPath;
   const programs = options.programsDir
     ? quote(options.programsDir)
     : "([Environment]::GetFolderPath('Programs'))";
@@ -172,13 +173,13 @@ async function manageShortcuts(mode, root, dir, options) {
       name: action === "start" ? "Codex Phone" : "Codex Phone Pair",
       action,
       target: join(process.env.SystemRoot, "System32", "wscript.exe"),
-      args: `"${join(root, "scripts", "launch.vbs")}" "${root}" "${dir}" ${action} "${process.execPath}"`,
+      args: `"${join(root, "scripts", "launch.vbs")}" "${root}" "${dir}" ${action} "${runtime}"`,
     })),
     {
       name: "远程vibe",
       action: "panel",
       target: join(root, "build", "RemoteVibe.exe"),
-      args: `--state "${dir}" --node "${process.execPath}"`,
+      args: `--state "${dir}" --node "${runtime}"`,
     },
   ];
   const encoded = Buffer.from(JSON.stringify(entries)).toString("base64");

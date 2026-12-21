@@ -122,6 +122,12 @@ export async function performInstall(options) {
     runner = options.runner || commandRunner;
   const windows = process.platform === "win32";
   const shortcuts = { programsDir: options.programsDir };
+  // A self-extracting installer runs from a short-lived directory. Long-lived
+  // processes and shortcuts must use the installed runtime, even on rollback.
+  const runtime = async (root) => {
+    const local = join(root, "runtime", "node.exe");
+    return windows && (await exists(io, local)) ? local : process.execPath;
+  };
   const sourceRoot = await canonicalPath(options.sourceRoot, { fsAPI: io });
   const stateDir = await assertPrivateStateDirectory(options.stateDir, {
     fsAPI: io,
@@ -151,7 +157,7 @@ export async function performInstall(options) {
     { transaction, allowFailure = false, cwd = root, env } = {},
   ) => {
     const result = await runner(
-      process.execPath,
+      await runtime(root),
       [join(root, "dist/cli.mjs"), "--state", stateDir, ...args],
       { cwd, env: env || envFor(transaction) },
     );
@@ -235,7 +241,10 @@ export async function performInstall(options) {
     await restorePointer(transaction);
     if (verifiedCandidate && transaction.updatingShortcuts) {
       try {
-        await restoreShortcuts(verifiedCandidate, stateDir, shortcuts);
+        await restoreShortcuts(verifiedCandidate, stateDir, {
+          ...shortcuts,
+          runtime: await runtime(verifiedCandidate),
+        });
       } catch (error) {
         menuFailure = error;
       }
@@ -306,9 +315,16 @@ export async function performInstall(options) {
       // fresh PC its unpacked bootstrap has never been a running installation.
       const unpackedArchive =
         !active.managed &&
-        !config.ports?.control &&
-        !(await exists(io, join(active.root, "node_modules"))) &&
-        !(await exists(io, join(stateDir, "runtime.json")));
+        (options.preparePackage ||
+          (!config.ports?.control &&
+            !(await exists(io, join(active.root, "node_modules"))) &&
+            !(await exists(io, join(stateDir, "runtime.json")))));
+      if (
+        options.preparePackage &&
+        !active.managed &&
+        (await exists(io, join(stateDir, "runtime.json")))
+      )
+        throw new PhoneError("installation_previous_unverified");
       const previousRoot =
         !unpackedArchive &&
         (await exists(io, join(active.root, "dist/cli.mjs")))
@@ -362,7 +378,13 @@ export async function performInstall(options) {
           generationId,
           ready: false,
         });
-        await prepareSource(sourceRoot, candidateRoot, io);
+        if (options.preparePackage) {
+          await options.preparePackage(candidateRoot);
+          if (!(await panelAvailable(candidateRoot)))
+            throw new PhoneError("panel_build_failed");
+        } else {
+          await prepareSource(sourceRoot, candidateRoot, io);
+        }
         const npm =
           options.npmCLI ||
           join(dirname(process.execPath), "node_modules/npm/bin/npm-cli.js");
@@ -371,18 +393,20 @@ export async function performInstall(options) {
           CODEX_PHONE_STATE: validationState,
           CODEX_PHONE_INSTALL_TOKEN: "",
         };
-        for (const [stage, args] of [
-          [
-            "dependencies",
-            [npm, "ci", "--include=dev", "--no-audit", "--no-fund"],
-          ],
-          ["build", [npm, "run", "build"]],
-          ...(windows
-            ? [["panel", [join(candidateRoot, "scripts/build-panel.mjs")]]]
-            : []),
-          ["tests", [npm, "test"]],
-          ["publication-audit", [npm, "run", "audit:publish"]],
-        ]) {
+        for (const [stage, args] of options.preparePackage
+          ? []
+          : [
+              [
+                "dependencies",
+                [npm, "ci", "--include=dev", "--no-audit", "--no-fund"],
+              ],
+              ["build", [npm, "run", "build"]],
+              ...(windows
+                ? [["panel", [join(candidateRoot, "scripts/build-panel.mjs")]]]
+                : []),
+              ["tests", [npm, "test"]],
+              ["publication-audit", [npm, "run", "audit:publish"]],
+            ]) {
           const result = await runner(process.execPath, args, {
             cwd: candidateRoot,
             env: prepareEnv,
@@ -397,7 +421,7 @@ export async function performInstall(options) {
             );
         }
         const smoke = await runner(
-          process.execPath,
+          await runtime(candidateRoot),
           [
             join(candidateRoot, "dist/cli.mjs"),
             "--state",
@@ -495,6 +519,7 @@ export async function performInstall(options) {
           await write(paths.transaction, transaction);
           await createShortcuts(candidateRoot, stateDir, {
             ...shortcuts,
+            runtime: await runtime(candidateRoot),
             activationToken: transaction.activationToken,
           });
         }

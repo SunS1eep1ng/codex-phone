@@ -20,7 +20,14 @@
       "sha256": "2493dbc168923bb3e59e5e7716f71deced92992eea9acd6e9d74f84ac7751343"
     }
   },
-  "node": { "version": "24.16.0", "minimum": "24.16.0" },
+  "node": {
+    "version": "24.16.0",
+    "minimum": "24.16.0",
+    "windows-x64": {
+      "url": "https://nodejs.org/dist/v24.16.0/node-v24.16.0-win-x64.zip",
+      "sha256": "edaca9bd58ec8e92037dac4e877d52f6b8f430b81c18b57e264b4e2fb111cd56"
+    }
+  },
   "android": {
     "minimumApi": 26,
     "targetApi": 35,
