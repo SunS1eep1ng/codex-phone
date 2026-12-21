@@ -9,6 +9,33 @@ import {
   createRecoveryController,
 } from "../src/browser-recovery.mjs";
 
+test("an open gallery defers a pending reload and still respects drafts when closed", async () => {
+  let gallery = true,
+    draft = true,
+    reloads = 0,
+    epoch = "first";
+  const controller = createRecoveryController({
+    getThreadId: () => "abc",
+    hasDraft: () => draft,
+    deferReload: () => gallery,
+    fetchSnapshot: async () => ({ ok: true, epoch, connection: "ready" }),
+    notify: () => {},
+    reload: () => reloads++,
+  });
+  await controller.refresh();
+  epoch = "second";
+  await controller.refresh();
+  assert.equal(controller.state.pending, true);
+  assert.equal(reloads, 0);
+  gallery = false;
+  await controller.refresh();
+  assert.equal(reloads, 0);
+  draft = false;
+  await controller.refresh();
+  await controller.refresh();
+  assert.equal(reloads, 1);
+});
+
 test("fresh pageshow and overlapping foreground checks reuse the initial probe", async () => {
   const document = Object.assign(new EventTarget(), {
     visibilityState: "visible",

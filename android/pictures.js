@@ -105,6 +105,7 @@
     old.abort.abort();
     old.panel.close();
     old.panel.remove();
+    window.codexPhoneRecovery?.check?.();
     return true;
   }
   function back() {
@@ -223,20 +224,36 @@
     }
   }
   async function pages(ui) {
+    if (ui.reading || gallery !== ui || document.hidden) return;
+    ui.reading = true;
     ui.pageError = false;
     progress(ui);
     try {
-      while (ui.more && gallery === ui) {
-        const q = new URLSearchParams({ ...ui.ids, limit: "50" });
-        if (ui.before) q.set("beforeTurnId", ui.before);
-        const response = await fetch("/codex-api/thread-turn-page?" + q, {
-          signal: ui.abort.signal,
-          cache: "no-store",
-          redirect: "error",
+      while (ui.more && gallery === ui && !document.hidden) {
+        const q = new URLSearchParams({
+          ...ui.ids,
+          limit: "50",
+          imagesOnly: "1",
         });
-        if (!response.ok) throw Error();
-        const data = await response.json(),
-          thread = data.result?.thread;
+        if (ui.before) q.set("beforeTurnId", ui.before);
+        const task = new AbortController();
+        const stop = () => task.abort();
+        ui.abort.signal.addEventListener("abort", stop, { once: true });
+        const timeout = setTimeout(stop, 30000);
+        let data;
+        try {
+          const response = await fetch("/codex-api/thread-turn-page?" + q, {
+            signal: task.signal,
+            cache: "no-store",
+            redirect: "error",
+          });
+          if (!response.ok) throw Error();
+          data = await response.json();
+        } finally {
+          clearTimeout(timeout);
+          ui.abort.signal.removeEventListener("abort", stop);
+        }
+        const thread = data.result?.thread;
         if (gallery !== ui) return;
         if (thread?.id !== ui.ids.threadId || !Array.isArray(thread.turns))
           throw Error();
@@ -246,6 +263,7 @@
         ui.seen.add(before);
         ui.before = before;
         ui.more = !!data.hasMoreOlder;
+        ui.pageAttempts = 0;
         for (const url of collect(thread.turns, ui.ids)) enqueue(ui, url);
         progress(ui);
         pump(ui);
@@ -254,7 +272,13 @@
       if (gallery === ui) {
         ui.pageError = true;
         progress(ui);
+        if (++ui.pageAttempts <= 2)
+          setTimeout(() => {
+            if (gallery === ui && ui.pageError) pages(ui);
+          }, 1500 * ui.pageAttempts);
       }
+    } finally {
+      ui.reading = false;
     }
   }
   function open() {
@@ -278,6 +302,7 @@
       retry: retryButton,
       status,
       entries: [],
+      pageAttempts: 0,
       more: true,
       seen: new Set(),
       abort: new AbortController(),
@@ -290,7 +315,10 @@
     panel.showModal();
     leave.onclick = close;
     retryButton.onclick = () => {
-      if (ui.pageError) pages(ui);
+      if (ui.pageError) {
+        ui.pageAttempts = 0;
+        pages(ui);
+      }
       for (const entry of ui.entries)
         if (entry.state === "failed") retry(ui, entry);
     };
@@ -358,8 +386,15 @@
   };
   addEventListener("hashchange", pause);
   addEventListener("pagehide", pause);
-  document.addEventListener("visibilitychange", () => {
-    if (gallery) pump(gallery);
-  });
+  const resume = () => {
+    const ui = gallery;
+    if (!ui || document.hidden) return;
+    if (ui.more) pages(ui);
+    for (const entry of ui.entries)
+      if (entry.state === "failed") retry(ui, entry);
+    pump(ui);
+  };
+  document.addEventListener("visibilitychange", resume);
+  addEventListener("online", resume);
   window.codexPhonePictures = { open, back, pause };
 })();

@@ -71,6 +71,17 @@ final class PairLink {
     return new PairLink(fields.get("gateway"), fields.get("device"), fields.get("code"));
   }
 
+  // Ignore transient home, settings and loading routes when restoring a thread.
+  static String conversation(String gateway, String device, String url) {
+    if (!sameOrigin(gateway, url) || !device.matches("[A-Za-z0-9._:-]{1,128}")) return "";
+    String home = gateway + "/#/device/" + device + "/thread/";
+    String legacy = gateway + "/#/thread/";
+    String prefix = url.startsWith(home) ? home : legacy;
+    if (!url.startsWith(prefix)) return "";
+    String id = url.substring(prefix.length()).split("[?]", 2)[0];
+    return id.matches("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}") ? home + id : "";
+  }
+
   static boolean sameOrigin(String origin, String target) {
     try {
       URI uri = new URI(target);

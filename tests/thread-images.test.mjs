@@ -91,3 +91,94 @@ test("older user uploads stream over 8 MiB with full history, identity and sessi
   await auth.revoke(grant.phoneId);
   assert.equal((await fetch(url(image), { headers })).status, 401);
 });
+
+test("the gallery pages a compact image index, refreshes on reopen and refuses a stale cursor", async (t) => {
+  const config = {
+    deviceId: "pc",
+    relay: { endpoint: "https://example.test" },
+  };
+  const auth = new PhoneAuth(config, {
+    phones: [],
+    sessions: [],
+    pairing: null,
+  });
+  const grant = await auth.pair({
+    deviceId: "pc",
+    code: (await auth.pairCode()).code,
+  });
+  const headers = { cookie: "bridge_phone_session=" + grant.token };
+  const turns = Array.from({ length: 127 }, (_, i) => ({
+    id: "turn-" + i,
+    items: [
+      { type: "agentMessage", text: "x".repeat(4000) },
+      {
+        type: "userMessage",
+        content: [
+          { type: "text", text: "not in gallery" },
+          { type: "localImage", path: "file" + i + ".jpg" },
+        ],
+      },
+      {
+        type: "imageGeneration",
+        result: "/codex-local-image?example=" + i,
+        prompt: "not in gallery",
+      },
+    ],
+  }));
+  let reads = 0;
+  const gateway = createGateway({
+    config,
+    auth,
+    upstream: { attachWebSocket() {} },
+    nativeRPC: async () => {
+      reads++;
+      return { thread: { id: "t", turns, title: "not in gallery" } };
+    },
+  });
+  t.after(() => gateway.close());
+  const base =
+    "http://127.0.0.1:" +
+    (await listen(gateway.server, 0)) +
+    "/codex-api/thread-turn-page?threadId=t&deviceId=pc&limit=50";
+  const url = base + "&imagesOnly=1";
+  assert.equal((await fetch(url)).status, 401);
+  assert.equal(
+    (await fetch(url.replace("deviceId=pc", "deviceId=other"), { headers }))
+      .status,
+    400,
+  );
+  let query = url;
+  const ids = [];
+  for (let i = 0; i < 3; i++) {
+    const response = await fetch(query, { headers });
+    const raw = await response.text();
+    assert.ok(!raw.includes("not in gallery") && raw.length < 14000);
+    const page = JSON.parse(raw);
+    assert.equal(page.hasMoreOlder, i !== 2);
+    const rows = page.result.thread.turns;
+    assert.ok(rows.every((row) => row.items.length === 2));
+    ids.unshift(...rows.map((r) => r.id));
+    query = url + "&beforeTurnId=" + rows[0].id;
+  }
+  assert.deepEqual(
+    ids,
+    turns.map((t) => t.id),
+  );
+  assert.equal(reads, 1);
+  turns.push({ id: "new", items: [] });
+  assert.equal(
+    (await (await fetch(url, { headers })).json()).result.thread.turns.at(-1)
+      .id,
+    "new",
+  );
+  assert.equal(reads, 2);
+  assert.equal(
+    (await fetch(url + "&beforeTurnId=missing", { headers })).status,
+    409,
+  );
+  assert.ok(
+    (await (await fetch(base, { headers })).text()).includes("not in gallery"),
+  );
+  await auth.revoke(grant.phoneId);
+  assert.equal((await fetch(query, { headers })).status, 401);
+});

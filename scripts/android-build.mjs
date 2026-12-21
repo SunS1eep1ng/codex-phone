@@ -178,6 +178,9 @@ if (!debug) {
     "-cp",
     classpath,
     "io.github.suns1eep1ng.codexphone.PairLinkTest",
+    ...(args.includes("--panel-qr")
+      ? [join(root, "build/panel-pair.png"), "panel"]
+      : []),
   ]);
   run(java, [
     "-cp",

@@ -9,6 +9,32 @@ const types = new Map([
   [".webp", "image/webp"],
   [".gif", "image/gif"],
 ]);
+
+// Keep the turn IDs so older Android builds and the full-history pagination
+// contract use the same cursor. Omit all text, tool calls and model metadata.
+export function galleryTurns(turns) {
+  return turns.map(({ id, items }) => {
+    const media = [];
+    for (const item of items || []) {
+      if (
+        ["imageGeneration", "image_generation"].includes(item?.type) &&
+        typeof item.result === "string"
+      ) {
+        media.push({ type: item.type, result: item.result });
+      } else if (item?.type === "userMessage" && Array.isArray(item.content)) {
+        const content = [];
+        for (const part of item.content) {
+          if (part?.type === "localImage" && typeof part.path === "string")
+            content.push({ type: part.type, path: part.path });
+          if (part?.type === "image" && typeof part.url === "string")
+            content.push({ type: part.type, url: part.url });
+        }
+        if (content.length) media.push({ type: item.type, content });
+      }
+    }
+    return { id, items: media };
+  });
+}
 const matches = (b, type) => {
   if (type === "image/png")
     return b.toString("hex", 0, 8) === "89504e470d0a1a0a";
@@ -27,6 +53,47 @@ const matches = (b, type) => {
 export function createThreadImages(deviceId, readThread) {
   const recent = new Map();
   const pending = new Map();
+  // Opening the gallery always reads the latest Desktop history. Only subsequent
+  // pages of the same scan can reuse this small in-memory index.
+  const scans = new Map();
+  async function gallery(threadId, before, phoneId) {
+    const key = JSON.stringify([phoneId, threadId]);
+    const cache = scans.get(key);
+    if (
+      before &&
+      cache?.until > Date.now() &&
+      cache.turns.some((t) => t.id === before)
+    )
+      return cache.turns;
+    scans.delete(key);
+    const { thread } = await readThread(threadId);
+    if (thread?.id !== threadId || !Array.isArray(thread.turns))
+      throw Error("wrong_history");
+    remember(thread);
+    const turns = galleryTurns(thread.turns);
+    // Only keep an index of small references between pages.
+    if (
+      turns.length <= 20000 &&
+      !turns.some((t) =>
+        t.items.some(
+          (i) =>
+            (i.result && !i.result.startsWith("/codex-local-image?")) ||
+            i.content?.some(
+              (p) => p.url && !p.url.startsWith("/codex-local-image?"),
+            ),
+        ),
+      ) &&
+      Buffer.byteLength(JSON.stringify(turns)) <= 1024 * 1024
+    ) {
+      const record = { turns, until: Date.now() + 60000 };
+      scans.set(key, record);
+      if (scans.size > 4) scans.delete(scans.keys().next().value);
+      setTimeout(() => {
+        if (scans.get(key) === record) scans.delete(key);
+      }, 60000).unref();
+    }
+    return turns;
+  }
   function remember(thread) {
     if (!thread?.id || !Array.isArray(thread.turns)) return;
     const paths = new Set();
@@ -129,5 +196,5 @@ export function createThreadImages(deviceId, readThread) {
       await file?.close().catch(() => {});
     }
   }
-  return { remember, serve };
+  return { remember, serve, gallery };
 }

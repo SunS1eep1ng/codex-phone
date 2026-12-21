@@ -33,6 +33,12 @@ public final class PairLinkTest {
           "studio-pc");
     }
     check(PairLink.sameOrigin(origin, origin + "/#/device/studio-pc/thread/example"));
+    String route = origin + "/#/device/studio-pc/thread/abc";
+    check(route.equals(PairLink.conversation(origin, "studio-pc", route + "?tab=files")));
+    check(route.equals(PairLink.conversation(origin, "studio-pc", origin + "/#/thread/abc")));
+    check(PairLink.conversation(origin, "other-pc", route).isEmpty());
+    check(PairLink.conversation(origin, "studio-pc", origin + "/#/device/studio-pc").isEmpty());
+    check(PairLink.conversation(origin, "studio-pc", origin + "/pair#01234567.studio-pc").isEmpty());
     check(!PairLink.sameOrigin(origin, "https://gateway.test"));
     check(!PairLink.sameOrigin(origin, "https://gateway.test:8443@other.test/"));
     check(!PairLink.sameOrigin(origin, "http://gateway.test:8443/"));
@@ -63,17 +69,21 @@ public final class PairLinkTest {
       for (int x = 0; x < 320; x++) frame[x * 320 + y] = qr.get(x, y) ? 0 : (byte) 255;
     check(input.equals(QrDecoder.decode(frame, 320, 320)));
     check(QrDecoder.decode(new byte[0], 320, 320) == null);
-    if (args.length == 1) {
+    if (args.length >= 1) {
       // Optional rendered desktop test fixture with synthetic data.
       BufferedImage image = ImageIO.read(new File(args[0]));
       int w = image.getWidth(), h = image.getHeight();
       byte[] pixels = new byte[w * h];
       for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++) pixels[y * w + x] = (byte) image.getRGB(x, y);
-      verify(
-          QrDecoder.decode(pixels, w, h),
-          "https://companion.example.test",
-          "b4612e8f-8ce5-43c5-9059-9e14d5564421");
+      if (args.length == 2 && args[1].equals("panel")) {
+        verify(QrDecoder.decode(pixels, w, h), "https://studio.example.test", "synthetic-pc");
+      } else {
+        verify(
+            QrDecoder.decode(pixels, w, h),
+            "https://companion.example.test",
+            "b4612e8f-8ce5-43c5-9059-9e14d5564421");
+      }
       System.out.println("Rendered QR passed");
     }
     System.out.println(

@@ -90,6 +90,7 @@ export function createRecoveryController({
   fetchSnapshot,
   getThreadId,
   hasDraft,
+  deferReload = () => false,
   reload,
   notify,
 }) {
@@ -111,7 +112,7 @@ export function createRecoveryController({
     notify({ kind: "waiting", reason, snapshot: latest });
   }
   function tryReload() {
-    if (!pending || stopped) return false;
+    if (!pending || stopped || deferReload()) return false;
     if (hasDraft()) {
       notify({ kind: "draft", snapshot: pending.snapshot });
       return false;
@@ -241,7 +242,7 @@ export function installBrowserRecovery({
   window,
   document,
   pollIntervalMs = 15000,
-  resumeAfterMs = 5000,
+  resumeAfterMs = 60000,
 } = {}) {
   window ||= globalThis.window;
   document ||= window?.document;
@@ -404,13 +405,14 @@ export function installBrowserRecovery({
     fetchSnapshot,
     getThreadId: () => parseThreadId(window.location.hash),
     hasDraft: () => hasUnsentDraft(document),
+    deferReload: () => !!document.querySelector?.(".cp-pictures[open]"),
     reload: () => window.location.reload(),
     notify,
   });
   const check = () => void controller.refresh();
   const resume = () => {
     controller.markDisconnected("resume");
-    return controller.refresh();
+    return controller.refresh({ join: true });
   };
   const offline = () => controller.markDisconnected("offline");
   const online = () => {

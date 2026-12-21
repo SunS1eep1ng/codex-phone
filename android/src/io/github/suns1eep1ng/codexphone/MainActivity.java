@@ -214,7 +214,7 @@ public class MainActivity extends Activity {
     } else if (web != null) {
       long now = SystemClock.elapsedRealtime();
       if (now - lastAuth > 300000) renewSilently(false);
-      else notifyRecovery(lastPaused != 0 && now - lastPaused >= 5000);
+      else notifyRecovery(lastPaused != 0 && now - lastPaused >= 60000);
     }
   }
 
@@ -817,11 +817,9 @@ public class MainActivity extends Activity {
 
           @Override
           public void doUpdateVisitedHistory(WebView view, String url, boolean reload) {
-            if (currentView(view)
-                && sameOrigin(url)
-                && "/".equals(Uri.parse(url).getPath())
-                && Uri.parse(url).getQuery() == null)
-              saved.edit().putString("lastUrl", url).apply();
+            if (!currentView(view)) return;
+            String route = PairLink.conversation(gateway, saved.getString("device", ""), url);
+            if (!route.isEmpty()) saved.edit().putString("lastUrl", route).apply();
           }
 
           @Override
@@ -918,11 +916,9 @@ public class MainActivity extends Activity {
             return true;
           }
         });
-    String last = saved.getString("lastUrl", "");
-    web.loadUrl(
-        sameOrigin(last) && last.startsWith(gateway + "/#/")
-            ? last
-            : gateway + "/#/device/" + saved.getString("device", ""));
+    String device = saved.getString("device", "");
+    String last = PairLink.conversation(gateway, device, saved.getString("lastUrl", ""));
+    web.loadUrl(last.isEmpty() ? gateway + "/#/device/" + device : last);
   }
 
   private void confirmClearImages() {

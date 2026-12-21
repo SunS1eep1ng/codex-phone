@@ -300,17 +300,43 @@ export function createGateway({
       ) {
         const threadId = url.searchParams.get("threadId");
         if (!threadId) return json(res, 400, { error: "thread_id_required" });
+        if (
+          !/^[A-Za-z0-9._:-]{1,128}$/.test(threadId) ||
+          url.searchParams.getAll("threadId").length !== 1 ||
+          (url.searchParams.has("deviceId") &&
+            (url.searchParams.get("deviceId") !== config.deviceId ||
+              url.searchParams.getAll("deviceId").length !== 1))
+        )
+          return json(res, 400, { error: "invalid_history_request" });
         if (path.endsWith("/thread-stream-events"))
           return json(res, 200, { events: [] });
         if (path.endsWith("/thread-file-change-fallback"))
           return json(res, 200, { data: [] });
-        const result = await nativeRPC("thread/read", {
-          threadId,
-          includeTurns: true,
-          codexPhoneFullHistory: true,
-        });
-        const turns = result?.thread?.turns || [];
-        if (result?.thread?.id === threadId) images.remember(result.thread);
+        const before = url.searchParams.get("beforeTurnId");
+        const compact =
+          path.endsWith("/thread-turn-page") &&
+          url.searchParams.get("imagesOnly") === "1";
+        const result = compact
+          ? {
+              thread: {
+                id: threadId,
+                turns: await images.gallery(threadId, before, phone.phoneId),
+              },
+            }
+          : await nativeRPC("thread/read", {
+              threadId,
+              includeTurns: true,
+              codexPhoneFullHistory: true,
+            });
+        if (!auth.authorized(req))
+          return json(res, 401, { error: "phone_not_authorized" });
+        if (
+          result?.thread?.id !== threadId ||
+          !Array.isArray(result.thread.turns)
+        )
+          return json(res, 503, { error: "native_history_unavailable" });
+        const turns = result.thread.turns;
+        if (!compact) images.remember(result.thread);
         if (path.endsWith("/thread-live-state"))
           return json(res, 200, {
             threadId,
@@ -319,7 +345,6 @@ export function createGateway({
             liveStateError: null,
             isInProgress: turns.at(-1)?.status === "inProgress",
           });
-        const before = url.searchParams.get("beforeTurnId");
         const limit = Math.max(
           1,
           Math.min(50, Number(url.searchParams.get("limit")) || 10),
@@ -327,6 +352,8 @@ export function createGateway({
         const index = before
           ? turns.findIndex((t) => t.id === before)
           : turns.length;
+        if (compact && index < 0)
+          return json(res, 409, { error: "gallery_cursor_changed" });
         const end = Math.max(0, index);
         const start = Math.max(0, end - limit);
         return json(res, 200, {
