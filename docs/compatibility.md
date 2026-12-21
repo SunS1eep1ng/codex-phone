@@ -2,6 +2,10 @@
 
 ## v0.3.0 prerelease / 预发行版
 
+[Release](https://github.com/SunS1eep1ng/codex-phone/releases/tag/v0.3.0) · [Windows and Android CI](https://github.com/SunS1eep1ng/codex-phone/actions/runs/50807763910) · `6abee36`
+
+All three public downloads matched the staged files byte for byte. The downloaded Windows installer passed `--self-test`. The Android v2 and v3 signatures matched the project certificate. 三份公开下载件与本地文件逐字节一致，下载的安装程序通过隔离自检，APK 签名证书与上一版一致。
+
 | Environment / 环境 | Verified locally / 本地验证 |
 | --- | --- |
 | Windows 11 x64 | 152 Node tests, 50 WPF checks. The packaged installer passed isolated installation, upgrade, injected rollback, menu, gateway, pairing and cleanup with a simulated Desktop. 隔离安装、升级、故障回退、菜单、网关、模拟配对与清理通过 |
