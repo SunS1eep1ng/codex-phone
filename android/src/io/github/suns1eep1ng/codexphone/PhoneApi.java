@@ -80,6 +80,7 @@ final class PhoneApi {
     connection.setConnectTimeout(12000);
     connection.setReadTimeout(20000);
     connection.setInstanceFollowRedirects(false);
+    connection.setUseCaches(false);
     connection.setRequestProperty("Accept", "application/json");
     try {
       if (body != null) {
@@ -94,6 +95,8 @@ final class PhoneApi {
       }
       int status = connection.getResponseCode();
       if (status < 0) throw new java.io.IOException("Invalid HTTP status");
+      if (status == 429) throw new ApiException("relay_busy");
+      if (status == 408) throw new java.net.SocketTimeoutException();
       InputStream input = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
       ByteArrayOutputStream data = new ByteArrayOutputStream();
       if (input != null)
@@ -111,7 +114,13 @@ final class PhoneApi {
       } catch (Exception e) {
         throw new ApiException(status >= 500 ? "desktop_unreachable" : "invalid_gateway");
       }
-      if (status < 200 || status >= 300) throw new ApiException(result.optString("error"));
+      if (status < 200 || status >= 300) {
+        String error = result.optString("error");
+        if (status >= 500
+            && !ConnectionRecovery.retryable(error)
+            && !"gateway_not_configured".equals(error)) error = "desktop_unreachable";
+        throw new ApiException(error.isEmpty() ? "invalid_gateway" : error);
+      }
       return new ApiResult(result, connection.getHeaderField("Set-Cookie"));
     } finally {
       connection.disconnect();

@@ -1,4 +1,5 @@
 import { build } from "esbuild";
+import { createHash } from "node:crypto";
 import {
   mkdir,
   cp,
@@ -71,10 +72,6 @@ await writeFile(
     )
   ).join("\n"),
 );
-await writeFile(
-  join(root, "dist/upstream/dist/index.html"),
-  serialize(document),
-);
 await build({
   stdin: {
     contents:
@@ -87,6 +84,20 @@ await build({
   target: "es2020",
   format: "iife",
 });
+// Give our two non-Vite assets content identities, including in local builds.
+for (const node of head.childNodes) {
+  const attr = node.attrs?.find((a) =>
+    ["/phone-recovery.js", "/phone-mobile.css"].includes(a.value),
+  );
+  if (!attr) continue;
+  const data = await readFile(join(root, "dist/upstream/dist", attr.value));
+  attr.value +=
+    "?v=" + createHash("sha256").update(data).digest("hex").slice(0, 16);
+}
+await writeFile(
+  join(root, "dist/upstream/dist/index.html"),
+  serialize(document),
+);
 await build({
   entryPoints: [join(root, "src/service-worker.mjs")],
   outfile: join(root, "dist/upstream/dist/sw.js"),

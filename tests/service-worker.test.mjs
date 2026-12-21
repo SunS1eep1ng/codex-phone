@@ -1,5 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { handleRequest } from "../src/worker-template.mjs";
+import { clientAssets } from "../src/service.mjs";
+import { createGateway, listen } from "../src/gateway.mjs";
+import { readFile } from "node:fs/promises";
 import {
   STATIC_CACHE,
   shouldCache,
@@ -165,4 +169,83 @@ test("an online unauthorized static response remains unauthorized rather than hi
   });
   assert.equal(response.status, 401);
   assert.equal(caches.writes.length, 1);
+});
+
+test("all four built entry assets survive Worker forwarding and reopen with zero transfer", async (t) => {
+  const assets = await clientAssets();
+  const html = await readFile(
+    new URL("../dist/upstream/dist/index.html", import.meta.url),
+    "utf8",
+  );
+  const paths = Array.from(
+    html.matchAll(/(?:src|href)="([^"]+\.(?:js|css)(?:\?v=[a-f0-9]+)?)"/g),
+    (match) => new URL(match[1], origin).href.slice(origin.length),
+  );
+  assert.equal(paths.length, 4);
+  const auth = {
+    listeners: new Set(),
+    authorized: (req) =>
+      req.headers.cookie === "mock=yes" ? { phoneId: "mock" } : null,
+  };
+  const gateway = createGateway({
+    config: { deviceId: "mock", relay: { endpoint: origin } },
+    auth,
+    staticAssets: assets,
+    upstream: {
+      attachWebSocket() {},
+      app(_req, res) {
+        res.writeHead(404).end();
+      },
+    },
+  });
+  t.after(() => gateway.close());
+  const local = "http://127.0.0.1:" + (await listen(gateway.server, 0));
+  const env = {
+    DEVICE_ID: "mock",
+    DESKTOP_ENDPOINTS: {
+      get: async () => ({
+        deviceId: "mock",
+        origin: "https://mock.trycloudflare.com",
+      }),
+    },
+  };
+  const caches = cachesFixture();
+  let calls = 0;
+  const load = async (req) =>
+    handleWorkerFetch(req, {
+      origin,
+      caches,
+      fetch: async () => {
+        calls++;
+        return handleRequest(new Request(req.url), env, (forwarded) => {
+          const url = new URL(forwarded.url);
+          return fetch(local + url.pathname + url.search, {
+            headers: { cookie: "mock=yes" },
+          });
+        });
+      },
+    });
+  for (let i = 0; i < 2; i++)
+    for (const path of paths) {
+      const response = await load(request(path));
+      assert.equal(response.status, 200);
+      assert.match(response.headers.get("cache-control"), /immutable/);
+      assert.ok((await response.arrayBuffer()).byteLength > 1000);
+    }
+  assert.equal(calls, 4);
+  assert.equal(caches.writes.length, 4);
+  const upstreamPath = paths.find((p) => p.startsWith("/assets/"));
+  assert.equal((await fetch(local + upstreamPath)).status, 401);
+  for (const path of [
+    "/phone-recovery.js?v=bad",
+    "/phone-mobile.css",
+    "/sw.js",
+    "/phone-api/info",
+  ]) {
+    assert.equal(
+      (await load(request(path))).headers.get("cache-control"),
+      "no-store",
+    );
+  }
+  assert.equal(caches.writes.length, 4);
 });

@@ -162,6 +162,16 @@ test("recovery checks the current native epoch, refreshes approvals/history and 
   ).json();
   assert(recovered.ok);
   assert.equal(recovered.uncertainOperations[0].state, "uncertain");
+  const summary = await (
+    await fetch(base + "/phone-api/recovery?threadId=same&summary=1", {
+      headers: { cookie },
+    })
+  ).json();
+  assert.equal(summary.ok, true);
+  assert.equal(summary.epoch, recovered.epoch);
+  assert.equal(summary.thread, undefined);
+  assert.equal(summary.pendingApprovals, undefined);
+  assert.deepEqual(summary.uncertainOperations, recovered.uncertainOperations);
   assert.equal(writes, 1);
   const acknowledged = await fetch(base + "/phone-api/recovery/ack", {
     method: "POST",

@@ -46,6 +46,7 @@ import org.json.JSONObject;
 
 public class MainActivity extends Activity {
   private final ExecutorService network = Executors.newSingleThreadExecutor();
+  private final ConnectionRecovery recovery = new ConnectionRecovery();
   private SharedPreferences saved;
   private LinearLayout root;
   private ConnectionScreen screen;
@@ -67,8 +68,8 @@ public class MainActivity extends Activity {
                 boolean changed = !network.equals(currentNetwork);
                 currentNetwork = network;
                 if (!changed || !foregrounded || connecting || renewing) return;
-                if (retryOnResume && web == null && saved.contains("credential")) {
-                  reconnectAttempt = 0;
+                if (recovery.waiting() && web == null && saved.contains("credential")) {
+                  recovery.reset();
                   connect();
                 } else if (web != null) notifyRecovery(false);
               });
@@ -90,10 +91,7 @@ public class MainActivity extends Activity {
   private WebView pendingBack;
   private ValueCallback<Uri[]> fileChooser;
   private boolean connecting = false, renewing = false;
-  private boolean retryOnResume = false;
-  private long lastAuth = 0;
   private volatile long connectionGeneration = 0;
-  private int reconnectAttempt = 0;
 
   private int background = Color.WHITE, foreground = Color.rgb(25, 32, 45);
 
@@ -208,12 +206,11 @@ public class MainActivity extends Activity {
     super.onResume();
     foregrounded = true;
     if (!saved.contains("credential") || connecting || renewing) return;
-    if (web == null && retryOnResume) {
-      reconnectAttempt = 0;
+    if (web == null && recovery.waiting() && !offline()) {
       connect();
     } else if (web != null) {
       long now = SystemClock.elapsedRealtime();
-      if (now - lastAuth > 300000) renewSilently(false);
+      if (recovery.renewOnResume(now) && !offline()) renewSilently(false);
       else notifyRecovery(lastPaused != 0 && now - lastPaused >= 60000);
     }
   }
@@ -285,6 +282,10 @@ public class MainActivity extends Activity {
   }
 
   private void showScreen(String next, String message, boolean error) {
+    showScreen(next, message, error, ConnectionRecovery.STOPPED);
+  }
+
+  private void showScreen(String next, String message, boolean error, int retryAfter) {
     if (screen == null) {
       layout();
       screen = new ConnectionScreen(this, t("zh", "en").equals("zh"), dark, this::action);
@@ -298,15 +299,15 @@ public class MainActivity extends Activity {
         scanned == null ? saved.getString("gateway", "") : scanned.gateway,
         scanned == null ? "" : scanned.code,
         message,
-        error);
+        error,
+        retryAfter);
   }
 
   private void showPairing(String link) {
-    retryOnResume = false;
+    recovery.reset();
     connectionGeneration++;
     connecting = false;
     renewing = false;
-    reconnectAttempt = 0;
     scanned = null;
     if (!link.isEmpty()) {
       try {
@@ -350,8 +351,26 @@ public class MainActivity extends Activity {
       case "cancel":
       case "retry":
         if (saved.contains("credential")) {
-          reconnectAttempt = 0;
+          recovery.reset();
           connect();
+        }
+        break;
+      case "pause":
+        if ("saved".equals(mode) && recovery.waiting()) {
+          recovery.reset();
+          showError(
+              t("自动重连已暂停。配对信息已保留。", "Automatic reconnect paused. Your pairing is saved."), false);
+        }
+        break;
+      case "copy":
+        if ("saved".equals(mode) && saved.contains("credential")) {
+          String url = saved.getString("gateway", "") + "/phone-api/info";
+          ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE))
+              .setPrimaryClip(ClipData.newPlainText("RemoteVibe", url));
+          toast(
+              t(
+                  "已复制检测地址。可粘贴到浏览器检查网络。",
+                  "Test URL copied. Paste it into a browser to check access."));
         }
         break;
       case "pair":
@@ -405,9 +424,32 @@ public class MainActivity extends Activity {
       return t(
           "已连到电脑，请打开 Codex 桌面应用并等待会话加载。",
           "Computer reached. Open Codex Desktop and wait for it to load.");
+    if ("desktop_not_registered".equals(key))
+      return t(
+          "已连到中继，电脑尚未上线。请在电脑上打开「远程vibe」并启动服务。",
+          "Relay reached. Start 远程vibe on your PC to bring it online.");
+    if ("gateway_not_configured".equals(key) || "origin_not_allowed".equals(key))
+      return t(
+          "中继配置未完成。请在电脑端检查连接入口和中继设置。",
+          "Relay setup is incomplete. Check the gateway and relay settings on your PC.");
+    if ("relay_busy".equals(key))
+      return t("入口请求过多，请稍后重试。", "The gateway is rate limiting requests. Try again later.");
     return t(
         "中继暂时连不上电脑。请确认电脑已开机联网，且「远程vibe」服务正在运行。",
         "The relay could not reach the PC. Check that it is awake, online and running 远程vibe.");
+  }
+
+  private boolean offline() {
+    try {
+      return connectivity != null && connectivity.getActiveNetwork() == null;
+    } catch (RuntimeException unavailable) {
+      return false;
+    }
+  }
+
+  private boolean retryable(Exception e) {
+    if (e instanceof ApiException) return ConnectionRecovery.retryable(((ApiException) e).code);
+    return e instanceof java.io.IOException && !(e instanceof javax.net.ssl.SSLException);
   }
 
   private String friendly(Exception error) {
@@ -419,9 +461,17 @@ public class MainActivity extends Activity {
     if (error instanceof java.security.GeneralSecurityException)
       return t("无法读取本机保存的授权，请重新配对。", "Unable to read the saved authorization. Pair again.");
     if (error instanceof java.io.IOException) {
-      if (connectivity != null && connectivity.getActiveNetwork() == null)
+      if (offline())
         return t(
             "手机没有联网。请连接 Wi-Fi 或打开移动数据。", "Phone offline. Connect to Wi-Fi or enable mobile data.");
+      if (error instanceof java.net.UnknownHostException)
+        return t(
+            "无法解析入口域名。请检查地址和手机 VPN 分流，或切换网络。",
+            "Cannot resolve the gateway. Check its address and VPN app list, or switch networks.");
+      if (error instanceof java.net.SocketTimeoutException)
+        return t(
+            "连接超时。请切换网络，或在电脑端检查中继状态。",
+            "Connection timed out. Switch networks or check the relay on your PC.");
       return t(
           "应用无法访问入口。如果浏览器能打开，请把「远程vibe」加入手机 VPN 的代理应用列表，或切换网络。",
           "App cannot reach the gateway. If it opens in a browser, include 远程vibe in the VPN"
@@ -512,7 +562,12 @@ public class MainActivity extends Activity {
 
   private void connect() {
     if (connecting || !saved.contains("credential")) return;
-    retryOnResume = false;
+    scanned = null;
+    if (offline()) {
+      showError(friendly(new java.io.IOException()), true);
+      return;
+    }
+    recovery.connecting();
     final long generation = ++connectionGeneration;
     final SavedConnection connection = savedConnection();
     connecting = true;
@@ -532,12 +587,7 @@ public class MainActivity extends Activity {
                 () -> showError(cookieError(), false));
           } catch (Exception e) {
             if (current(generation) && permanent(e)) discardImages();
-            whenCurrent(
-                generation,
-                () ->
-                    showError(
-                        friendly(e),
-                        !permanent(e) && !(e instanceof java.security.GeneralSecurityException)));
+            whenCurrent(generation, () -> showError(friendly(e), retryable(e)));
           }
         });
   }
@@ -586,7 +636,7 @@ public class MainActivity extends Activity {
                             if (images != null) images.renew(imageCookie);
                             connecting = false;
                             renewing = false;
-                            lastAuth = SystemClock.elapsedRealtime();
+                            recovery.authorized(SystemClock.elapsedRealtime());
                             done.run();
                           });
                     });
@@ -596,6 +646,9 @@ public class MainActivity extends Activity {
 
   private void renewSilently(boolean requested) {
     if (renewing || connecting || web == null) return;
+    if (!requested
+        && (!foregrounded || offline() || !recovery.canRenew(SystemClock.elapsedRealtime())))
+      return;
     final long generation = connectionGeneration;
     final SavedConnection connection = savedConnection();
     renewing = true;
@@ -615,6 +668,7 @@ public class MainActivity extends Activity {
                     notifyRecovery(true);
                     return;
                   }
+                  toast(t("已更新授权，正在检查电脑连接…", "Authorization renewed. Checking the PC…"));
                   WebView target = web;
                   target.evaluateJavascript(
                       "(()=>{if(globalThis.codexPhoneRecovery){codexPhoneRecovery.resume();return"
@@ -634,6 +688,7 @@ public class MainActivity extends Activity {
                 },
                 () -> {
                   renewing = false;
+                  recovery.renewalFailed(SystemClock.elapsedRealtime());
                   toast(cookieError());
                 });
           } catch (Exception e) {
@@ -642,12 +697,14 @@ public class MainActivity extends Activity {
                 generation,
                 () -> {
                   renewing = false;
+                  recovery.renewalFailed(SystemClock.elapsedRealtime());
                   if (permanent(e)) {
                     showError(friendly(e), false);
                     return;
                   }
                   if (requested) toast(friendly(e));
-                  notifyRecovery(false);
+                  // A failing renewal must not trigger a probe that immediately renews again.
+                  // A subsequent foreground check or the page poll will retry once eligible.
                 });
           }
         });
@@ -659,18 +716,16 @@ public class MainActivity extends Activity {
 
   private void showError(String reason, boolean retry) {
     final long generation = ++connectionGeneration;
-    retryOnResume = retry;
     connecting = false;
     renewing = false;
-    boolean automatic = retry && reconnectAttempt < 8;
-    int delay = Math.min(15, 1 << Math.min(4, reconnectAttempt));
-    String suffix = automatic ? t(" " + delay + " 秒后自动重试。", " Retrying in " + delay + " s.") : "";
-    showScreen("saved", reason + suffix, true);
-    if (automatic) {
-      reconnectAttempt++;
+    int delay = recovery.waitForRetry(retry, offline());
+    if (retry && delay == ConnectionRecovery.STOPPED)
+      reason += t(" 自动重试已结束。", " Automatic retries stopped.");
+    showScreen("saved", reason, true, delay);
+    if (delay > 0) {
       root.postDelayed(
           () -> {
-            if (current(generation) && foregrounded && !connecting && retryOnResume) connect();
+            if (current(generation) && foregrounded && !connecting && recovery.waiting()) connect();
           },
           delay * 1000L);
     }
@@ -688,7 +743,6 @@ public class MainActivity extends Activity {
   }
 
   private void showWeb(String gateway) {
-    retryOnResume = false;
     mode = "web";
     layout();
     LinearLayout bar = new LinearLayout(this);
@@ -754,6 +808,8 @@ public class MainActivity extends Activity {
     root.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
     WebSettings settings = web.getSettings();
     settings.setJavaScriptEnabled(true);
+    // Respect HTTP freshness for static assets and no-store for authenticated replies.
+    settings.setCacheMode(WebSettings.LOAD_DEFAULT);
     settings.setDomStorageEnabled(true);
     settings.setAllowFileAccess(false);
     settings.setAllowContentAccess(true);
@@ -825,7 +881,7 @@ public class MainActivity extends Activity {
           @Override
           public void onPageFinished(WebView view, String url) {
             if (!currentView(view) || !sameOrigin(url) || !sameOrigin(view.getUrl())) return;
-            reconnectAttempt = 0;
+            recovery.reset();
             final long page = pageGeneration;
             try {
               if (installScript == null) {
@@ -970,7 +1026,7 @@ public class MainActivity extends Activity {
               final SavedConnection connection = savedConnection();
               connecting = true;
               renewing = false;
-              retryOnResume = false;
+              recovery.reset();
               network.execute(
                   () -> {
                     try {

@@ -251,6 +251,18 @@ test("doctor only reports ready after native thread/list and relay authenticatio
   assert.equal(unsafe.ok, false);
   assert.equal(unsafe.relay, "down");
   assert.equal(unsafe.code, "authentication_boundary_failed");
+  for (const reason of [
+    "desktop_not_registered",
+    "desktop_unreachable",
+    "wrong_computer",
+    "invalid_gateway",
+  ]) {
+    f.relay = { ok: false, registered: true, provider: "cloudflare", reason };
+    const result = await f.run("doctor");
+    assert.equal(result.code, reason);
+    assert.equal(result.native, "ready");
+    assert.equal(result.relay, "down");
+  }
   assert(!f.requests.includes("pair"));
 });
 

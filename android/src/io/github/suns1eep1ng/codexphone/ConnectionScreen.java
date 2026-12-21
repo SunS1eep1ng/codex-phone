@@ -104,12 +104,14 @@ final class ConnectionScreen extends WebView {
       String gateway,
       String code,
       String message,
-      boolean error) {
+      boolean error,
+      int retryAfter) {
     state.put("mode", mode);
     state.put("bound", bound);
     state.put("name", name);
     state.put("gateway", gateway);
     state.put("code", code);
+    state.put("retryAfter", retryAfter);
     latest = message;
     busy = false;
     state.put("error", error);

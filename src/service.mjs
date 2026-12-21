@@ -1,5 +1,12 @@
 import { createServer } from "node:http";
-import { open, readFile, writeFile, unlink, mkdir } from "node:fs/promises";
+import {
+  open,
+  readFile,
+  writeFile,
+  unlink,
+  mkdir,
+  readdir,
+} from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { PhoneAuth } from "./auth.mjs";
@@ -9,14 +16,39 @@ import { LocalAgent } from "./agent.mjs";
 import { createGateway, createControl, listen } from "./gateway.mjs";
 import { ensureDesktop, verifyDesktopPort } from "./windows.mjs";
 import { CloudflareRelay, ProvidedRelay } from "./relay.mjs";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { requestControl } from "./control-auth.mjs";
 import { OperationJournal } from "./operations.mjs";
+import { trackActivityTurns } from "./activity-feed.mjs";
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const project = await readJSON(join(root, "package.json"), {
-  version: "0.2.0",
+  version: "0.3.0",
 });
 export const control = requestControl;
+export async function clientAssets(
+  directory = join(root, "dist/upstream/dist"),
+) {
+  const assets = { "/sw.js": { path: join(directory, "sw.js") } };
+  for (const name of ["phone-mobile.css", "phone-recovery.js"]) {
+    const path = join(directory, name);
+    const digest = createHash("sha256")
+      .update(await readFile(path))
+      .digest("hex");
+    assets["/" + name] = { path, version: "?v=" + digest.slice(0, 16) };
+  }
+  for (const file of await readdir(join(directory, "assets"), {
+    withFileTypes: true,
+  })) {
+    if (!file.isFile() || !/^[\w.-]+-[\w-]{8}\.(js|css)$/.test(file.name))
+      continue;
+    assets["/assets/" + file.name] = {
+      path: join(directory, "assets", file.name),
+      version: "",
+      requireSession: true,
+    };
+  }
+  return assets;
+}
 export async function serve(config, dir, dependencies = {}) {
   const supervisedStart =
     dependencies.supervisedStart ??
@@ -62,6 +94,7 @@ export async function serve(config, dir, dependencies = {}) {
     upstream,
     agent,
     driver,
+    activity,
     relay,
     timer,
     journal,
@@ -86,6 +119,7 @@ export async function serve(config, dir, dependencies = {}) {
     clearInterval(timer);
     cleanupPromise = (async () => {
       agent?.stop();
+      activity?.close();
       await journal
         ?.suspend()
         .catch((e) =>
@@ -312,6 +346,7 @@ export async function serve(config, dir, dependencies = {}) {
       if (e.code !== "EADDRINUSE") throw e;
       config.ports.control = await listen(admin, 0);
     }
+    activity = trackActivityTurns(driver);
     gateway = createGateway({
       config,
       auth,
@@ -319,20 +354,9 @@ export async function serve(config, dir, dependencies = {}) {
       health,
       recovery,
       acknowledgeOperation: (id) => journal.acknowledge(id),
-      staticAssets: {
-        "/phone-mobile.css": {
-          path: join(root, "dist/upstream/dist/phone-mobile.css"),
-          type: "text/css; charset=utf-8",
-          cacheable: true,
-        },
-        "/phone-recovery.js": {
-          path: join(root, "dist/upstream/dist/phone-recovery.js"),
-          cacheable: true,
-          cacheControl: "public, max-age=300",
-        },
-        "/sw.js": { path: join(root, "dist/upstream/dist/sw.js") },
-      },
-      nativeRPC: (method, params) => driver.rpc(method, params),
+      staticAssets: await clientAssets(),
+      nativeRPC: activity.rpc,
+      nativeEvents: driver,
       apkPath: join(root, `release/codex-phone-v${project.version}.apk`),
     });
     try {

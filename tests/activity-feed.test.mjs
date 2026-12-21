@@ -1,5 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import {
+  compactActivityPage,
+  trackActivityTurns,
+} from "../src/activity-feed.mjs";
 import { PhoneAuth } from "../src/auth.mjs";
 import { createGateway, listen } from "../src/gateway.mjs";
 
@@ -7,6 +12,97 @@ const listMethod = "thread/list";
 const pendingMethod = "codex-web/local/server-requests/pending";
 const approval = "item/commandExecution/requestApproval";
 const deviceId = "test-desktop";
+
+test("activity only reports explicit terminal outcomes, never idle, interruption or a previous turn", () => {
+  const data = [
+    { id: "idle", status: "idle" },
+    { id: "done", turnStatus: "completed" },
+    { id: "error", turns: [{ status: "failed", items: ["PRIVATE"] }] },
+    {
+      id: "stopped",
+      turns: [{ status: "completed" }, { status: "interrupted" }],
+    },
+    { id: "busy", status: { type: "active" }, turnStatus: "completed" },
+    { id: "unknown", turnStatus: "PRIVATE" },
+  ];
+  const page = compactActivityPage({ data }, []);
+  assert.deepEqual(
+    page.data.map((row) => row.turnStatus),
+    [undefined, "completed", "failed", undefined, undefined, undefined],
+  );
+  assert.doesNotMatch(JSON.stringify(page), /PRIVATE/);
+});
+
+test("native turn tracker enriches only known list rows and invalidates superseded, stale and disconnected outcomes", async () => {
+  const driver = new EventEmitter();
+  let now = 1800000000123;
+  const row = { id: "task", updatedAt: Math.floor(now / 1000), turns: [] };
+  driver.rpc = async (method, params) =>
+    method === listMethod ? { data: [row] } : params;
+  const tracker = trackActivityTurns(driver, () => now);
+  const report = async () => (await tracker.rpc(listMethod)).data[0].turnStatus;
+  const emit = (method, status, id = "a") =>
+    driver.emit("event", {
+      kind: "notification",
+      payload: {
+        method,
+        params: { threadId: row.id, turn: { status, id, items: ["PRIVATE"] } },
+      },
+    });
+  const complete = (status = "completed", id) =>
+    emit("turn/completed", status, id);
+  driver.emit("event", {
+    kind: "turnCompleted",
+    payload: { threadId: row.id },
+  });
+  assert.equal(await report(), undefined);
+  complete();
+  assert.equal(await report(), "completed");
+  const resultAt = async () =>
+    compactActivityPage(await tracker.rpc(listMethod), []).data[0].resultAt;
+  const first = await resultAt();
+  assert.equal(first, now);
+  now++;
+  complete();
+  assert.equal(await resultAt(), first);
+  assert.equal(row.turnStatus, undefined);
+  assert.doesNotMatch(JSON.stringify(await tracker.rpc(listMethod)), /PRIVATE/);
+  assert.equal(await tracker.rpc("thread/read", row), row);
+  emit("turn/started", "inProgress", "b");
+  complete();
+  assert.equal(await report(), undefined);
+  complete("failed", "b");
+  assert.equal(await report(), "failed");
+  driver.emit("event", {
+    kind: "conversationState",
+    payload: { threadId: row.id, active: true },
+  });
+  assert.equal(await report(), undefined);
+  complete();
+  row.updatedAt = now + 1;
+  assert.equal(await report(), undefined);
+  row.updatedAt = now;
+  assert.equal(await report(), undefined);
+  complete();
+  row.status = "active";
+  assert.equal(await report(), undefined);
+  row.status = "idle";
+  assert.equal(await report(), undefined);
+  complete();
+  driver.emit("disconnect");
+  assert.equal(await report(), undefined);
+  complete();
+  complete("interrupted");
+  assert.equal(await report(), undefined);
+  complete();
+  now += 86400001;
+  assert.equal(await report(), undefined);
+  complete();
+  tracker.close();
+  assert.equal(await report(), undefined);
+  assert.equal(driver.listenerCount("event"), 0);
+  assert.equal(driver.listenerCount("disconnect"), 0);
+});
 
 async function setup(t, nativeRPC) {
   let now = Date.now();

@@ -207,6 +207,31 @@
         font-size: 24px;
         overflow-wrap: anywhere;
       }
+      #saved #address {
+        font-size: 13px;
+        margin: -4px 0 18px;
+        overflow-wrap: anywhere;
+      }
+      #saved #schedule {
+        color: var(--accent);
+        font-size: 14px;
+        margin-top: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+      #retry .plain {
+        margin: 0;
+        color: var(--accent);
+      }
+      #retry .split {
+        display: flex;
+        justify-content: space-evenly;
+        align-items: center;
+        margin-top: 8px;
+      }
+      #retry .split a {
+        flex: 1;
+        min-width: 0;
+      }
       #symbol {
         margin: 0 auto 26px;
         color: var(--accent);
@@ -473,15 +498,25 @@
           </svg>
         </div>
         <h1 id="name"></h1>
+        <p id="address" dir="ltr"></p>
         <p id="detail" role="status"></p>
+        <p id="schedule" hidden></p>
         <div id="dots"><i></i><i></i><i></i></div>
         <div id="retry" class="actions" hidden>
           <a href="phone-ui://retry" class="primary" data-en="Retry now"
             >立即重试</a
           >
-          <a href="phone-ui://home" class="plain" data-en="Pair again"
-            >重新配对</a
+          <a id="pause" href="phone-ui://pause" data-en="Pause auto-retry"
+            >暂停自动重连</a
           >
+          <div class="split">
+            <a href="phone-ui://copy" class="plain" data-en="Copy test URL"
+              >复制检测地址</a
+            >
+            <a href="phone-ui://home" class="plain" data-en="Pair again"
+              >重新配对</a
+            >
+          </div>
         </div>
       </section>
       <footer>
@@ -501,6 +536,34 @@
     </main>
     <script>
       const el = (id) => document.getElementById(id);
+      let countdown;
+      function showRetry(zh, delay) {
+        clearInterval(countdown);
+        const schedule = el("schedule");
+        schedule.hidden = el("pause").hidden = !(delay >= 0);
+        if (schedule.hidden) return;
+        if (delay === 0) {
+          schedule.textContent = zh
+            ? "网络恢复后将自动连接"
+            : "Waiting for a network to reconnect";
+          return;
+        }
+        // The Activity owns all retries. This timer only paints the remaining time.
+        const until = performance.now() + delay * 1000;
+        const update = () => {
+          const seconds = Math.ceil((until - performance.now()) / 1000);
+          if (seconds <= 0) {
+            clearInterval(countdown);
+            schedule.textContent = zh ? "准备重连…" : "Retrying…";
+          } else {
+            schedule.textContent = zh
+              ? `${seconds} 秒后自动重试`
+              : `Retrying in ${seconds}s`;
+          }
+        };
+        countdown = setInterval(update, 250);
+        update();
+      }
       function render(s) {
         document.body.style.visibility = "visible";
         document.documentElement.classList.toggle("dark", s.dark);
@@ -523,6 +586,8 @@
         el("code").value = s.code || "";
         el("origin").textContent = s.gateway || "";
         el("name").textContent = s.name || "";
+        el("address").textContent = saved ? s.gateway || "" : "";
+        showRetry(s.zh, saved && s.error ? s.retryAfter : -1);
         statusText(s.text || "", false, s.error);
       }
       function statusText(text, busy, error) {

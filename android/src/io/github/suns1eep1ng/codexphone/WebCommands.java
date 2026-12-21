@@ -40,6 +40,9 @@ final class WebCommands {
         + guard(gatewayJson)
         + "if(window.codexPhonePictures?.back?.()===true)return 'handled';"
         + "if(window.codexPhoneActivity?.back?.()===true)return 'handled';"
+        + "const preview=document.querySelector('.diff-viewer-mobile-sheet-backdrop')"
+        + "||document.querySelector('.diff-viewer-close,.image-modal-content .image-modal-close');"
+        + "if(preview){preview.click();return 'handled';}"
         + "const drawer=document.querySelector('.mobile-drawer-backdrop');"
         + "if(drawer){drawer.click();return 'handled';}"
         // Vue clears the file picker after creating attachment previews.

@@ -1,5 +1,7 @@
 /* Phone layout for the pinned Vue markup. No changes to the desktop layout. */
-.cp-copy {
+.cp-code-tools,
+.cp-latest,
+.cp-wrap {
   display: none;
 }
 .content-header .cp-connection {
@@ -121,6 +123,21 @@
   .conversation-list .conversation-item {
     flex-shrink: 0;
   }
+  :root .conversation-root .jump-to-latest-button {
+    width: auto;
+    min-height: 40px;
+    height: auto;
+    padding: 7px 14px 7px 10px;
+    gap: 4px;
+    font: 550 13px/1.4 system-ui;
+    color: var(--cp-ink);
+    border-color: var(--cp-edge);
+    background: var(--cp-input);
+    box-shadow: 0 2px 10px #0002;
+  }
+  .jump-to-latest-button .cp-latest {
+    display: inline;
+  }
   .conversation-list .message-body[data-role="assistant"],
   .conversation-list .message-card[data-role="assistant"] {
     width: 100%;
@@ -207,34 +224,53 @@
     border: 0;
     border-radius: 15px;
   }
-  .conversation-list .message-code-block .cp-copy {
-    display: block;
+  .conversation-list .message-code-block .cp-code-tools {
     position: absolute;
-    right: 4px;
+    right: 0;
     top: 0;
-    height: 38px;
+    max-width: 100%;
+    display: flex;
+    background: #2b2f35;
+  }
+  .conversation-list .cp-code-tools button,
+  .diff-viewer-meta .cp-wrap {
+    display: block;
+    height: 40px;
     padding: 0 10px;
     font: 500 13px/1.4 system-ui;
-    color: #fff;
+    color: inherit;
     border: none;
-    background: #2b2f35;
+    background: transparent;
+  }
+  .conversation-list .cp-code-tools .cp-wrap[aria-pressed="true"] {
+    color: #8debd7;
+  }
+  .conversation-list .cp-code-tools button:active,
+  .diff-viewer-meta .cp-wrap:active {
+    opacity: 0.65;
   }
   .conversation-list
     .message-code-block:has(.cp-copy)
     .message-code-pre:first-child {
-    margin-top: 38px;
-  }
-  .conversation-list .message-code-block:has(.cp-copy) .message-code-language {
-    padding-right: 100px;
+    margin-top: 40px;
   }
   :root .conversation-list .message-code-language {
     color: #d7dce3;
     background: #2b2f35;
     border: 0;
-    padding: 9px 14px;
+    padding: 0 14px;
     text-transform: none;
     letter-spacing: 0;
-    font: 500 13px/1.45 system-ui;
+    font: 500 13px/40px system-ui;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  :root
+    .conversation-list
+    .message-code-block:has(.cp-copy)
+    .message-code-language {
+    padding-right: 158px;
   }
   .conversation-list .message-code-pre {
     padding: 14px;
@@ -246,6 +282,62 @@
   .conversation-list .message-code-pre code.hljs {
     overflow: visible;
     min-width: max-content;
+  }
+  .conversation-list .message-code-pre code,
+  .diff-viewer-lines .diff-viewer-line-code {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  :root .conversation-list .cp-wrapped .message-code-pre,
+  :root .conversation-list .cp-wrapped .message-code-pre code.hljs,
+  :root .diff-viewer-panel.cp-wrapped .diff-viewer-line-code {
+    min-width: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: normal;
+  }
+  /* Upstream's header has z-index 250, above its full-screen diff/preview. */
+  :root .conversation-root :is(.diff-viewer-backdrop, .image-modal-backdrop) {
+    z-index: 300;
+  }
+  :root .diff-viewer-main .diff-viewer-toolbar {
+    color: var(--cp-ink);
+    background: var(--cp-page);
+    border-color: var(--cp-edge);
+  }
+  :root .diff-viewer-toolbar .diff-viewer-title {
+    color: inherit;
+    max-height: 25vh;
+    overflow-y: auto;
+  }
+  :root .diff-viewer-toolbar .diff-viewer-subtitle {
+    color: var(--cp-muted);
+  }
+  :root .diff-viewer-panel .diff-viewer-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0 6px 0 12px;
+    color: var(--cp-ink);
+    background: var(--cp-tint);
+    border-color: var(--cp-edge);
+  }
+  .diff-viewer-meta .cp-wrap[aria-pressed="true"] {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+  :root .diff-viewer-panel .diff-viewer-line {
+    grid-template-columns: 2.25rem 2.25rem 1.1rem minmax(0, 1fr);
+  }
+  :root .diff-viewer-panel .diff-viewer-line-number {
+    padding-inline: 2px;
+  }
+  :root .diff-viewer-panel .diff-viewer-line-code {
+    font-size: 12px;
+    line-height: 1.65;
+  }
+  :root .diff-viewer-panel.cp-wrapped .diff-viewer-line {
+    min-width: 0;
   }
   .conversation-list :is(.message-table-wrap, .message-code-pre) {
     overflow-x: auto;

@@ -2,6 +2,7 @@ import http from "node:http";
 import { handoffPage } from "./pairing.mjs";
 import { equal } from "./auth.mjs";
 import { createThreadImages } from "./thread-images.mjs";
+import { createHistoryPages } from "./history-pages.mjs";
 import { loadActivityFeed, parseActivityQuery } from "./activity-feed.mjs";
 import { verifyControlRequest, controlResponse } from "./control-auth.mjs";
 const allowedAPI = new Set([
@@ -66,21 +67,21 @@ export function createGateway({
   health,
   apkPath,
   nativeRPC,
+  nativeEvents,
   recovery,
   acknowledgeOperation,
   staticAssets = {},
   authCheckIntervalMs = 1000,
 }) {
   const virtual = http.createServer();
-  const images =
-    nativeRPC &&
-    createThreadImages(config.deviceId, (threadId) =>
-      nativeRPC("thread/read", {
-        threadId,
-        includeTurns: true,
-        codexPhoneFullHistory: true,
-      }),
-    );
+  const readThread = (threadId) =>
+    nativeRPC("thread/read", {
+      threadId,
+      includeTurns: true,
+      codexPhoneFullHistory: true,
+    });
+  const images = nativeRPC && createThreadImages(config.deviceId, readThread);
+  const pages = nativeRPC && createHistoryPages(readThread, nativeEvents);
   upstream.attachWebSocket(virtual);
   const sockets = new Map();
   const streams = new Map();
@@ -131,13 +132,20 @@ export function createGateway({
       }
       const asset = staticAssets[path];
       if (asset && ["GET", "HEAD"].includes(req.method)) {
+        if (asset.requireSession && !auth.authorized(req))
+          return json(res, 401, { error: "phone_not_authorized" });
         const { createReadStream } = await import("node:fs");
         res.setHeader(
           "Content-Type",
-          asset.type || "text/javascript; charset=utf-8",
+          asset.type ||
+            (path.endsWith(".css")
+              ? "text/css; charset=utf-8"
+              : "text/javascript; charset=utf-8"),
         );
-        res.setHeader("Cache-Control", asset.cacheControl || "no-cache");
-        if (asset.cacheable) res.setHeader("X-Codex-Phone-Static", "1");
+        if (asset.version === url.search) {
+          res.setHeader("X-Codex-Phone-Static", "1");
+          res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+        } else res.setHeader("Cache-Control", "no-cache");
         if (path === "/sw.js") res.setHeader("Service-Worker-Allowed", "/");
         const stream = createReadStream(asset.path);
         stream.once("error", () => {
@@ -228,10 +236,18 @@ export function createGateway({
           url.searchParams.get("threadId") || null,
           { probe: url.searchParams.get("probe") === "1" },
         );
+        if (!auth.authorized(req))
+          return json(res, 401, { error: "phone_not_authorized" });
         const pageId = validPage(url.searchParams.get("pageId"));
         const sequence = pageEpoch(phone.phoneId, pageId);
+        // The pinned UI restores its own data after a verified recovery.
+        // New clients need the verdict, not a second copy of all messages.
+        const body =
+          url.searchParams.get("summary") === "1"
+            ? { ...result, thread: undefined, pendingApprovals: undefined }
+            : result;
         return json(res, result.ok ? 200 : 503, {
-          ...result,
+          ...body,
           ...(pageId ? { epoch: `${result.epoch}:page:${sequence}` } : {}),
         });
       }
@@ -323,11 +339,9 @@ export function createGateway({
                 turns: await images.gallery(threadId, before, phone.phoneId),
               },
             }
-          : await nativeRPC("thread/read", {
-              threadId,
-              includeTurns: true,
-              codexPhoneFullHistory: true,
-            });
+          : path.endsWith("/thread-live-state")
+            ? await readThread(threadId)
+            : await pages.read(threadId, before, phone.phoneId);
         if (!auth.authorized(req))
           return json(res, 401, { error: "phone_not_authorized" });
         if (
@@ -352,8 +366,12 @@ export function createGateway({
         const index = before
           ? turns.findIndex((t) => t.id === before)
           : turns.length;
-        if (compact && index < 0)
-          return json(res, 409, { error: "gallery_cursor_changed" });
+        if (index < 0)
+          return json(res, 409, {
+            error: compact
+              ? "gallery_cursor_changed"
+              : "history_cursor_changed",
+          });
         const end = Math.max(0, index);
         const start = Math.max(0, end - limit);
         return json(res, 200, {
@@ -394,6 +412,7 @@ export function createGateway({
     }
   });
   const onRevoke = (id) => {
+    pages?.revoke(id);
     for (const [socket, entry] of sockets)
       if (entry.phoneId === id) socket.destroy();
     for (const [response, entry] of streams)
@@ -429,6 +448,7 @@ export function createGateway({
     }
   });
   server.on("close", () => {
+    pages?.close();
     auth.listeners.delete(onRevoke);
     clearInterval(authorizationTimer);
   });
@@ -436,6 +456,7 @@ export function createGateway({
     server,
     virtual,
     close() {
+      pages?.close();
       clearInterval(authorizationTimer);
       auth.listeners.delete(onRevoke);
       for (const socket of sockets.keys()) socket.destroy();

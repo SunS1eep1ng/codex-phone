@@ -11,34 +11,49 @@
     typeof value === "string" && /^[a-z0-9][a-z0-9._:-]{0,127}$/i.test(value);
   function route() {
     const parts = location.hash.split("?")[0].split("/");
-    let device = "";
+    const index = parts[1] === "device" ? 3 : 1;
+    let device = "",
+      thread = "";
     try {
       device =
         parts[1] === "device"
-          ? decodeURIComponent(parts[2])
+          ? decodeURIComponent(parts[2] || "")
           : localStorage.getItem("codexapp.activeDeviceId");
+      if (parts[index] === "thread")
+        thread = decodeURIComponent(parts[index + 1] || "");
     } catch {
       /* Local storage can be unavailable. */
     }
-    const index = parts[1] === "device" ? 3 : 1;
     return {
       device: validId(device) ? device : "",
-      thread: parts[index] === "thread" ? parts[index + 1] : "",
+      thread: validId(thread) ? thread : "",
     };
   }
 
   // Keep a short-lived projection in this document only. Never persist messages
   // or full thread/list responses, and never fetch histories to build the list.
-  const feed = new Map();
+  const feed = new Map(),
+    older = new Map();
+  const compact = () =>
+    !!document.querySelector('meta[name="codex-phone-activity"][content="1"]');
+  const preference = "codexPhone.activity.reminders";
+  let reminders = true;
+  try {
+    reminders = localStorage.getItem(preference) !== "off";
+  } catch {
+    /* Use in-memory preferences when storage is disabled. */
+  }
   let device = "",
     cursor = null,
     updated = 0,
     duration = 0;
   let pending = new Map(),
     partial = false,
-    paged = false,
+    blocked = false,
     request,
     poll,
+    toast,
+    dismissTimer,
     ui,
     tab = "all";
   const clean = (value, limit) =>
@@ -55,31 +70,48 @@
     running: () => t("进行中", "Running"),
     unread: () => t("未读", "Unread"),
     failed: () => t("出错", "Error"),
+    completed: () => t("已完成", "Completed"),
     recent: () => t("最近更新", "Recent"),
   };
+  const sections = {
+    waiting: () => t("待处理", "Waiting"),
+    failed: states.failed,
+    running: states.running,
+    unread: states.unread,
+    completed: states.completed,
+    recent: states.recent,
+  };
+  const group = (row) =>
+    ["approval", "response"].includes(row.state) ? "waiting" : row.state;
+  function classify(raw) {
+    const type = raw.status?.type ?? raw.status;
+    const turn = raw.turnStatus ?? raw.turns?.[raw.turns.length - 1]?.status;
+    const flags = Array.isArray(raw.status?.activeFlags)
+      ? raw.status.activeFlags
+      : [];
+    if (flags.includes("waitingOnApproval")) return "approval";
+    if (flags.includes("waitingOnUserInput")) return "response";
+    if (
+      raw.inProgress === true ||
+      [type, turn].some((s) =>
+        ["active", "inProgress", "in_progress"].includes(s),
+      )
+    )
+      return "running";
+    if (type === "systemError" || type === "failed" || turn === "failed")
+      return "failed";
+    if (turn === "completed" || type === "completed") return "completed";
+    return raw.hasUnreadTurn === true ? "unread" : "recent";
+  }
   function rowOf(raw) {
     if (
       !validId(raw?.id) ||
       raw.ephemeral ||
+      raw.archived ||
       raw.source?.subAgent ||
       raw.source === "subAgent"
     )
       return;
-    const type = raw.status?.type || raw.status;
-    const flags = Array.isArray(raw.status?.activeFlags)
-      ? raw.status.activeFlags
-      : [];
-    const state = flags.includes("waitingOnApproval")
-      ? "approval"
-      : flags.includes("waitingOnUserInput")
-        ? "response"
-        : raw.inProgress === true || type === "active" || type === "inProgress"
-          ? "running"
-          : type === "systemError" || type === "failed"
-            ? "failed"
-            : raw.hasUnreadTurn === true
-              ? "unread"
-              : "recent";
     const project = clean(raw.project || raw.cwd, 4096)
       .split(/[\\/]/)
       .filter(Boolean)
@@ -92,7 +124,9 @@
         clean(raw.preview, 100) ||
         t("未命名会话", "Untitled thread"),
       project: clean(project, 52),
-      state,
+      state: classify(raw),
+      resultAt: Number.isFinite(raw.resultAt) ? raw.resultAt : 0,
+      unread: raw.hasUnreadTurn === true,
       date:
         Number.isFinite(time) && time > 0 ? time * (time < 1e12 ? 1000 : 1) : 0,
     };
@@ -140,9 +174,7 @@
     const query = new URLSearchParams();
     if (device) query.set("deviceId", device);
     if (after) query.set("cursor", after);
-    if (
-      document.querySelector('meta[name="codex-phone-activity"][content="1"]')
-    ) {
+    if (compact()) {
       return json("/phone-api/activity?" + query, signal);
     }
     // Earlier gateways have two authenticated endpoints. Start both in parallel.
@@ -172,12 +204,127 @@
       pendingUnavailable: !after && !Array.isArray(approvals?.data),
     };
   }
+  function dismiss() {
+    clearTimeout(dismissTimer);
+    toast?.remove();
+    toast = null;
+  }
   function reset() {
+    clearTimeout(poll);
+    request?.abort();
+    request = null;
+    dismiss();
     feed.clear();
+    older.clear();
     pending.clear();
     cursor = null;
     updated = 0;
-    partial = paged = false;
+    partial = blocked = false;
+    badge();
+  }
+  function projection(includeOlder = false) {
+    const all = new Map(feed);
+    if (includeOlder)
+      for (const [id, row] of older) if (!all.has(id)) all.set(id, row);
+    for (const [id, state] of pending) {
+      const row = all.get(id) ||
+        older.get(id) || {
+          id,
+          name:
+            t("待处理的会话", "Thread awaiting attention") +
+            " · " +
+            id.slice(-6),
+          date: 0,
+        };
+      all.set(id, { ...row, state });
+    }
+    return all;
+  }
+  function badge() {
+    const attention =
+      reminders &&
+      [...projection().values()].some(
+        (row) => row.unread || ["waiting", "failed"].includes(group(row)),
+      );
+    for (const node of document.querySelectorAll(".cp-act-trigger")) {
+      node.classList.toggle("cp-act-attention", attention);
+      node.setAttribute(
+        "aria-label",
+        attention
+          ? t("活动，有新进展", "Activity, updates available")
+          : t("活动", "Activity"),
+      );
+    }
+  }
+  function remind(previous, since) {
+    if (
+      ui ||
+      !reminders ||
+      !since ||
+      document.hidden ||
+      navigator.onLine === false ||
+      document.querySelector(
+        "dialog[open],#codex-phone-recovery-notice,.mobile-drawer,.diff-viewer-backdrop,.image-modal-backdrop",
+      )
+    )
+      return;
+    const current = route();
+    const priority = ["approval", "response", "failed", "completed", "unread"];
+    const changes = [...projection().values()]
+      .filter((row) => {
+        if (!priority.includes(row.state) || row.id === current.thread)
+          return false;
+        const last = previous.get(row.id);
+        if (!last) return group(row) === "waiting" || row.date >= since - 1000;
+        if (row.state === last.state)
+          return (
+            ["failed", "completed"].includes(row.state) &&
+            row.resultAt > last.resultAt
+          );
+        // A resolved request and an unchanged old result can share the same row.
+        return (
+          group(row) === "waiting" ||
+          last.state === "running" ||
+          row.date > last.date ||
+          row.resultAt > last.resultAt ||
+          row.state === "unread"
+        );
+      })
+      .sort(
+        (a, b) =>
+          priority.indexOf(a.state) - priority.indexOf(b.state) ||
+          b.date - a.date,
+      );
+    if (!changes.length) return;
+    dismiss();
+    const row = changes[0];
+    toast = el("div", "cp-act-toast");
+    toast.setAttribute("role", "status");
+    const open = button(
+      "cp-act-jump",
+      states[row.state]() + " · " + row.name,
+      () => {
+        dismiss();
+        if (
+          !device ||
+          current.device !== route().device ||
+          current.device !== device
+        )
+          return;
+        show();
+        choose(row.id);
+      },
+    );
+    open.append(
+      el("strong", "", states[row.state]()),
+      el("span", "", row.name),
+    );
+    toast.append(
+      open,
+      button("cp-act-dismiss", t("关闭提醒", "Dismiss"), dismiss, "close"),
+    );
+    document.body.append(toast);
+    dismissTimer = setTimeout(dismiss, 8000);
   }
   function showSync() {
     const time = new Date(updated).toLocaleTimeString([], {
@@ -191,12 +338,46 @@
         : (duration / 1000).toFixed(1) + " s";
     ui.sync.textContent = t("更新于 ", "Updated ") + time + " · " + elapsed;
   }
-  async function refresh(more = false) {
-    if (!ui || request || document.hidden || device !== route().device) return;
-    const after = more ? cursor : null;
-    const ctrl = (request = new AbortController());
-    const timeout = setTimeout(() => ctrl.abort(), 15000);
-    const started = performance.now();
+  // One read at a time. Older gateways are only queried on demand; their
+  // unfiltered thread/list is too expensive to use for foreground reminders.
+  function schedule(delay) {
+    clearTimeout(poll);
+    if (
+      !narrow.matches ||
+      document.hidden ||
+      navigator.onLine === false ||
+      blocked ||
+      !device ||
+      (!ui && (!reminders || !compact()))
+    )
+      return;
+    const busy = [...feed.values()].some((row) => row.state === "running");
+    poll = setTimeout(
+      () => {
+        if (device !== route().device) return syncRoute();
+        if (
+          ui
+            ? ui.search.value || ui.list.scrollTop > 12
+            : !document.querySelector(".cp-act-trigger") ||
+              document.querySelector(
+                "dialog[open],.diff-viewer-backdrop,.image-modal-backdrop",
+              )
+        )
+          return schedule();
+        void refresh();
+      },
+      delay ?? (ui || busy ? 20000 : 45000),
+    );
+  }
+  function syncRoute() {
+    const target = route().device;
+    if (device !== target) {
+      reset();
+      device = target;
+    }
+    schedule(updated ? undefined : 8000);
+  }
+  function loading() {
     ui.refresh.disabled = true;
     ui.refresh.classList.add("busy");
     ui.more.disabled = true;
@@ -205,64 +386,109 @@
       ? t("正在更新…", "Refreshing…")
       : t("正在读取电脑会话…", "Loading conversations…");
     if (!updated) render();
+  }
+  async function refresh(more = false) {
+    if (
+      request ||
+      document.hidden ||
+      device !== route().device ||
+      !narrow.matches
+    )
+      return;
+    if (!device) {
+      if (ui) warn(t("请先连接电脑。", "Connect to a computer first."));
+      return;
+    }
+    clearTimeout(poll);
+    const after = more ? cursor : null;
+    const ctrl = (request = new AbortController());
+    const timeout = setTimeout(() => ctrl.abort(), 15000);
+    const started = performance.now();
+    if (ui) loading();
     try {
       const page = await load(ctrl.signal, after);
-      if (request !== ctrl || !ui || device !== route().device) return;
+      if (request !== ctrl || device !== route().device) return;
       if (!Array.isArray(page?.data)) throw Error("invalid_activity");
       const rows = page.data.map(rowOf).filter(Boolean);
-      if (!after) {
-        pending = pendingOf(Array.isArray(page.pending) ? page.pending : []);
-        partial = !!page.pendingUnavailable;
-        feed.clear();
-      }
-      for (const row of rows) if (!feed.has(row.id)) feed.set(row.id, row);
-      cursor =
+      const next =
         typeof page.nextCursor === "string" &&
         page.nextCursor !== after &&
         page.nextCursor
           ? page.nextCursor
           : null;
-      paged = !!after;
-      if (!after) {
+      blocked = false;
+      if (after) {
+        for (const row of rows)
+          if (!feed.has(row.id) && !older.has(row.id)) older.set(row.id, row);
+        cursor = next;
+      } else {
+        const previous = projection();
+        const since = partial ? 0 : updated;
+        partial = !!page.pendingUnavailable;
+        pending = pendingOf(Array.isArray(page.pending) ? page.pending : []);
+        if (!next) older.clear();
+        if (!older.size) cursor = next;
+        feed.clear();
+        for (const row of rows) {
+          older.delete(row.id);
+          feed.set(row.id, row);
+        }
         duration = performance.now() - started;
         updated = Date.now();
+        if (!partial) remind(previous, since);
+        badge();
       }
-      if (partial)
-        warn(
-          t(
-            "未能同步待处理请求，稍后可重试。",
-            "Some pending requests could not be synced.",
-          ),
-        );
-      render();
-      showSync();
-    } catch (e) {
-      if (request !== ctrl || !ui) return;
-      const auth = [401, 403, 409].includes(e.status);
-      if (auth) reset();
-      ui.sync.textContent = updated
-        ? t("显示上次结果", "Showing previous results")
-        : t("暂时无法同步", "Sync unavailable");
-      warn(
-        auth
-          ? t("请重新连接这台电脑。", "Reconnect to this computer.")
-          : t(
-              "连接超时或中断，请点右上角重试。",
-              "Connection interrupted. Tap refresh to retry.",
+      if (ui) {
+        if (partial)
+          warn(
+            t(
+              "未能同步待处理请求，稍后可重试。",
+              "Some pending requests could not be synced.",
             ),
-      );
-      render();
+          );
+        render();
+        showSync();
+      }
+    } catch (e) {
+      if (request !== ctrl || device !== route().device) return;
+      const auth = [401, 403, 409].includes(e.status);
+      if (auth) {
+        reset();
+        request = ctrl;
+        blocked = true;
+      }
+      if (ui) {
+        ui.sync.textContent = updated
+          ? t("显示上次结果", "Showing previous results")
+          : t("暂时无法同步", "Sync unavailable");
+        warn(
+          auth
+            ? t("请重新连接这台电脑。", "Reconnect to this computer.")
+            : t(
+                "连接超时或中断，请点右上角重试。",
+                "Connection interrupted. Tap refresh to retry.",
+              ),
+        );
+        render();
+      }
     } finally {
       clearTimeout(timeout);
       if (request === ctrl) {
         request = null;
-        ui.refresh.disabled = ui.more.disabled = false;
-        ui.refresh.classList.remove("busy");
+        if (ui) {
+          ui.refresh.disabled = ui.more.disabled = false;
+          ui.refresh.classList.remove("busy");
+        }
+        schedule();
       }
     }
   }
 
   const glyphs = {
+    close: "M6 6l12 12M18 6 6 18",
+    completed: "m4 13 5 5L20 6",
+    bell: "M5 10a7 7 0 0 1 14 0v3l2 4H3l2-4v-3m5 10a3 3 0 0 0 4 0",
+    muted: "M3 3l18 18M9 4a7 7 0 0 1 10 6v3M5 7v6l-2 4h14m-7 3a3 3 0 0 0 4 0",
     activity: "M2 12h5l3-8 4 16 3-8h5",
     back: "M20 12H4m7-7-7 7 7 7",
     refresh: "M20 10a8.2 8.2 0 1 0-.5 6M20 4v6h-6",
@@ -314,7 +540,7 @@
   }
   function choose(id) {
     const current = route();
-    if (!ui || device !== current.device || !validId(id)) return;
+    if (!ui || !device || device !== current.device || !validId(id)) return;
     if (current.thread === id) {
       close();
       return;
@@ -325,7 +551,12 @@
         ".thread-composer-attachment,.thread-composer-file-chip,.thread-composer-folder-chip,.thread-composer-skill-chip",
       ) ||
       composer?.querySelector(".thread-composer-input")?.value?.length ||
-      composer?.querySelector('[contenteditable="true"]')?.textContent?.trim()
+      composer
+        ?.querySelector('[contenteditable="true"]')
+        ?.textContent?.trim() ||
+      [...document.querySelectorAll('input[type="file"]')].some(
+        (n) => n.files?.length,
+      )
     ) {
       warn(
         t(
@@ -335,24 +566,26 @@
       );
       return;
     }
-    const prefix = device ? "/device/" + encodeURIComponent(device) : "";
+    const prefix = "/device/" + encodeURIComponent(device);
     close();
     location.hash = "#" + prefix + "/thread/" + encodeURIComponent(id);
   }
-  function item(row) {
+  function item(row, current) {
     const { id, name, state, date, project } = row;
     const b = button("cp-act-row", name + " · " + states[state](), () =>
       choose(id),
     );
     b.dataset.state = state;
-    if (id === route().thread) b.setAttribute("aria-current", "page");
+    b.dataset.id = id;
+    if (row.unread) b.classList.add("cp-act-unread");
+    if (id === current) b.setAttribute("aria-current", "page");
     const indicator = el("span", "cp-act-mark");
     indicator.append(
       icon(
         state === "running"
           ? "activity"
-          : state === "response"
-            ? "response"
+          : ["response", "completed"].includes(state)
+            ? state
             : ["approval", "failed"].includes(state)
               ? "approval"
               : "recent",
@@ -367,7 +600,7 @@
     }
     if (state !== "recent")
       sub.append(el("span", "cp-act-state", states[state]()));
-    if (id === route().thread)
+    if (id === current)
       sub.append(el("span", "cp-act-current", t("当前", "Current")));
     main.append(el("span", "cp-act-title", name), sub);
     const stamp = el("span", "cp-act-time", relativeTime(date));
@@ -376,77 +609,72 @@
   }
   function render() {
     const scroll = ui.list.scrollTop;
+    const top = ui.list.getBoundingClientRect().top;
+    const anchor =
+      scroll &&
+      [...ui.rows.querySelectorAll(".cp-act-row")].find(
+        (b) => b.getBoundingClientRect().bottom > top,
+      );
+    const oldTop = anchor && anchor.getBoundingClientRect().top;
     const query = ui.search.value.trim().toLowerCase();
-    const result = { waiting: [], running: [], recent: [] };
-    const all = new Map(feed);
-    for (const [id, state] of pending) {
-      const row = all.get(id) || {
-        id,
-        name:
-          t("待处理的会话", "Thread awaiting attention") + " · " + id.slice(-6),
-        date: 0,
-      };
-      all.set(id, { ...row, state });
-    }
-    for (const row of [...all.values()].sort((a, b) => b.date - a.date)) {
+    const result = Object.fromEntries(
+      Object.keys(sections).map((key) => [key, []]),
+    );
+    const unread = [];
+    for (const row of [...projection(true).values()].sort(
+      (a, b) => b.date - a.date,
+    )) {
       if (
         query &&
         !(row.name + " " + (row.project || "")).toLowerCase().includes(query)
       )
         continue;
-      const group = ["approval", "response"].includes(row.state)
-        ? "waiting"
-        : row.state === "running"
-          ? "running"
-          : "recent";
-      result[group].push(row);
+      result[group(row)].push(row);
+      if (row.unread) unread.push(row);
     }
     for (const filter of ui.filters.children) {
       const key = filter.dataset.tab;
       filter.setAttribute("aria-pressed", String(tab === key));
-      if (key !== "all")
-        filter.lastChild.textContent = String(result[key].length);
+      if (key !== "all") {
+        const count = key === "unread" ? unread.length : result[key].length;
+        filter.lastChild.textContent = String(count);
+        filter.setAttribute("aria-label", sections[key]() + " " + count);
+      }
     }
+    if (tab === "unread") result.unread = unread;
+    const current = route().thread;
     const fragment = document.createDocumentFragment();
-    const titles = {
-      waiting: t("待处理", "Needs attention"),
-      running: t("进行中", "Running"),
-      recent: t("最近更新", "Recent"),
-    };
     for (const [key, rows] of Object.entries(result)) {
       if (!rows.length || (tab !== "all" && tab !== key)) continue;
-      fragment.append(el("h3", "cp-act-heading", titles[key]));
-      for (const row of rows) fragment.append(item(row));
+      fragment.append(el("h3", "cp-act-heading", sections[key]()));
+      for (const row of rows) fragment.append(item(row, current));
     }
     if (!fragment.childElementCount) {
       if (!updated && request && ui.notice.hidden) {
         for (let i = 0; i < 5; i++)
           fragment.append(el("div", "cp-act-skeleton"));
-      } else {
+      } else if (updated) {
         const message = query
           ? t("没有匹配的会话", "No matches")
-          : tab === "running"
-            ? t("当前列表没有进行中的任务", "No running tasks in this list")
-            : tab === "waiting"
-              ? t(
-                  "当前列表没有待处理的请求",
-                  "No pending requests in this list",
-                )
-              : t("暂无活动", "No activity yet");
-        if (updated) fragment.append(el("div", "cp-act-empty", message));
+          : tab === "all"
+            ? t("暂无活动", "No activity yet")
+            : t("当前列表没有此类会话", "No threads in this category");
+        fragment.append(el("div", "cp-act-empty", message));
       }
     }
     ui.more.hidden = !cursor;
     const focused = document.activeElement;
-    if (focused?.classList.contains("cp-act-row")) {
-      const match = [...fragment.querySelectorAll(".cp-act-row")].find(
-        (b) =>
-          b.getAttribute("aria-label") === focused.getAttribute("aria-label"),
+    const byId = (id) =>
+      [...ui.rows.querySelectorAll(".cp-act-row")].find(
+        (b) => b.dataset.id === id,
       );
-      ui.rows.replaceChildren(fragment);
-      match?.focus({ preventScroll: true });
-    } else ui.rows.replaceChildren(fragment);
-    ui.list.scrollTop = scroll;
+    ui.rows.replaceChildren(fragment);
+    if (focused?.classList.contains("cp-act-row"))
+      byId(focused.dataset.id)?.focus({ preventScroll: true });
+    const restored = anchor && byId(anchor.dataset.id);
+    if (restored)
+      ui.list.scrollTop += restored.getBoundingClientRect().top - oldTop;
+    else ui.list.scrollTop = scroll;
   }
   function close() {
     if (!ui) return false;
@@ -454,13 +682,17 @@
     ui = null;
     request?.abort();
     request = null;
-    clearInterval(poll);
     panel.close();
     panel.remove();
+    schedule();
+    queueMicrotask(() =>
+      window.dispatchEvent(new Event("codex-phone-activity-closed")),
+    );
     return true;
   }
   function show() {
     if (ui || !narrow.matches) return;
+    dismiss();
     const target = route().device;
     if (device !== target) {
       reset();
@@ -478,7 +710,37 @@
       "refresh",
     );
     const back = button("cp-act-icon", t("返回", "Back"), close, "back");
-    top.append(back, el("h2", "", heading), retry);
+    top.append(back, el("h2", "", heading));
+    if (compact()) {
+      const toggle = button("cp-act-icon", "", () => {
+        reminders = !reminders;
+        badge();
+        try {
+          localStorage.setItem(preference, reminders ? "on" : "off");
+        } catch {
+          /* Prefer in-memory settings when storage is unavailable. */
+        }
+        setLabel();
+        warn(
+          reminders
+            ? t(
+                "已开启应用内提醒，离开应用后暂停。",
+                "In-app alerts are on while you're here.",
+              )
+            : t("已关闭应用内提醒。", "In-app alerts are off."),
+        );
+      });
+      function setLabel() {
+        const label = t("应用内提醒", "In-app alerts");
+        toggle.setAttribute("aria-label", label);
+        toggle.setAttribute("aria-pressed", String(reminders));
+        toggle.title = label;
+        toggle.replaceChildren(icon(reminders ? "bell" : "muted"));
+      }
+      setLabel();
+      top.append(toggle);
+    }
+    top.append(retry);
     const searchBar = el("label", "cp-act-search");
     const search = el("input", "");
     search.type = "search";
@@ -488,14 +750,19 @@
     searchBar.append(icon("search"), search);
     const filters = el("div", "cp-act-filters");
     tab = "all";
-    for (const [key, text] of [
-      ["all", t("全部", "All")],
-      ["running", t("进行中", "Running")],
-      ["waiting", t("待处理", "Waiting")],
+    for (const key of [
+      "all",
+      "waiting",
+      "running",
+      "unread",
+      "completed",
+      "failed",
     ]) {
+      const text = key === "all" ? t("全部", "All") : sections[key]();
       const filter = button("cp-act-filter", text, () => {
         tab = key;
         list.scrollTop = 0;
+        filter.scrollIntoView({ inline: "nearest", block: "nearest" });
         render();
       });
       filter.dataset.tab = key;
@@ -544,22 +811,13 @@
       showSync();
       if (partial) warn(t("待处理请求未同步", "Pending requests unavailable"));
     }
-    if (Date.now() - updated > 8000) refresh();
-    // Pause while the user is searching or paging through older work.
-    poll = setInterval(() => {
-      if (
-        ui &&
-        !paged &&
-        !document.hidden &&
-        !ui.search.value &&
-        ui.list.scrollTop < 12 &&
-        Date.now() - updated > 16000
-      )
-        refresh();
-    }, 20000);
+    if (request) loading();
+    else if (Date.now() - updated > 8000) refresh();
+    else schedule();
   }
   function attach() {
     if (!narrow.matches) return;
+    if (!device && route().device) syncRoute();
     const title = t("活动", "Activity");
     for (const parent of document.querySelectorAll(
       ".thread-composer-controls, .mobile-drawer .sidebar-scrollable",
@@ -580,6 +838,7 @@
       anchor.before(b);
       if (!drawer) parent.classList.add("cp-has-activity");
     }
+    badge();
   }
   const targets =
     ".thread-composer-controls,.thread-composer-actions,.mobile-drawer,.sidebar-scrollable,.sidebar-skills-link";
@@ -599,29 +858,41 @@
     observe.disconnect();
     if (!narrow.matches) {
       close();
+      reset();
       return;
     }
+    syncRoute();
     attach();
     observe.observe(document.body, { childList: true, subtree: true });
   }
   window.addEventListener("hashchange", () => {
     close();
-    if (route().device !== device) reset();
+    dismiss();
+    syncRoute();
   });
   window.addEventListener("pagehide", () => {
     close();
     reset();
   });
-  document.addEventListener("visibilitychange", () => {
-    if (
-      ui &&
-      !document.hidden &&
-      !paged &&
-      !ui.search.value &&
-      Date.now() - updated > 8000
-    )
-      refresh();
+  function resume() {
+    if (device !== route().device) {
+      close();
+      syncRoute();
+    } else if (updated && Date.now() - updated > 8000) schedule(500);
+    else schedule(updated ? undefined : 8000);
+  }
+  function suspend() {
+    clearTimeout(poll);
+    dismiss();
+  }
+  window.addEventListener("offline", suspend);
+  window.addEventListener("online", resume);
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) syncRoute();
   });
+  document.addEventListener("visibilitychange", () =>
+    document.hidden ? suspend() : resume(),
+  );
   narrow.addEventListener("change", resize);
   window.codexPhoneActivity = { back: close };
   resize();

@@ -20,7 +20,65 @@ public final class PairLinkTest {
     check(link.code.equals("01234567"));
   }
 
+  private static void testRecovery() {
+    ConnectionRecovery recovery = new ConnectionRecovery();
+    check(!recovery.waiting());
+    for (int i = 0; i < 20; i++) {
+      check(recovery.waitForRetry(true, true) == ConnectionRecovery.WAIT_FOR_NETWORK);
+      check(recovery.waiting());
+    }
+    recovery.connecting();
+    for (int delay : new int[] {1, 2, 4, 8, 15, 15, 15, 15}) {
+      check(recovery.waitForRetry(true, false) == delay);
+      // A network loss during a pending timer must not consume an attempt.
+      check(recovery.waitForRetry(true, true) == ConnectionRecovery.WAIT_FOR_NETWORK);
+      check(recovery.waitForRetry(true, false) == delay);
+      recovery.connecting();
+      check(!recovery.waiting());
+    }
+    check(recovery.waitForRetry(true, false) == ConnectionRecovery.STOPPED);
+    recovery.reset();
+    check(recovery.waitForRetry(true, false) == 1);
+    recovery.reset(); // user paused
+    check(!recovery.waiting());
+    check(recovery.waitForRetry(false, true) == ConnectionRecovery.STOPPED);
+    check(ConnectionRecovery.retryable("desktop_not_registered"));
+    check(ConnectionRecovery.retryable("desktop_unreachable"));
+    for (String permanent :
+        new String[] {
+          "wrong_computer",
+          "phone_not_authorized",
+          "bad_cookie",
+          "invalid_gateway",
+          "gateway_not_configured",
+          "relay_busy",
+          "pairing_expired"
+        }) check(!ConnectionRecovery.retryable(permanent));
+
+    long now = 1000000;
+    recovery.authorized(now);
+    check(!recovery.canRenew(now + 4999));
+    check(recovery.canRenew(now + 5000));
+    check(!recovery.renewOnResume(now + 5 * 60 * 1000 + 1));
+    now += 6 * 60 * 60 * 1000;
+    check(recovery.renewOnResume(now));
+    for (int backoff : new int[] {5000, 10000, 20000, 40000, 60000, 60000}) {
+      recovery.renewalFailed(now);
+      check(!recovery.canRenew(now + backoff - 1));
+      check(!recovery.renewOnResume(now + backoff - 1));
+      now += backoff;
+      check(recovery.canRenew(now));
+    }
+    recovery.authorized(now);
+    check(!recovery.renewOnResume(now + 60000));
+    recovery.renewalFailed(now + 60000);
+    check(recovery.canRenew(now + 65000));
+    System.out.println(
+        "Reconnect policy passed: offline, pause, bounded retry and session throttling");
+  }
+
   public static void main(String[] args) throws Exception {
+    testRecovery();
     String origin = "https://gateway.test:8443";
     String input = origin + "/pair#01234567.studio-pc";
     verify(input, origin, "studio-pc");
@@ -38,7 +96,8 @@ public final class PairLinkTest {
     check(route.equals(PairLink.conversation(origin, "studio-pc", origin + "/#/thread/abc")));
     check(PairLink.conversation(origin, "other-pc", route).isEmpty());
     check(PairLink.conversation(origin, "studio-pc", origin + "/#/device/studio-pc").isEmpty());
-    check(PairLink.conversation(origin, "studio-pc", origin + "/pair#01234567.studio-pc").isEmpty());
+    check(
+        PairLink.conversation(origin, "studio-pc", origin + "/pair#01234567.studio-pc").isEmpty());
     check(!PairLink.sameOrigin(origin, "https://gateway.test"));
     check(!PairLink.sameOrigin(origin, "https://gateway.test:8443@other.test/"));
     check(!PairLink.sameOrigin(origin, "http://gateway.test:8443/"));

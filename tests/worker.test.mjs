@@ -58,3 +58,42 @@ test("registration is authenticated, constrained and forwards cookies/upgrade wi
     403,
   );
 });
+test("Worker never grants cache permissions to API data, HTML, cookies or failures", async () => {
+  const env = {
+    DEVICE_ID: "mock",
+    DESKTOP_ENDPOINTS: {
+      get: async () => ({
+        deviceId: "mock",
+        origin: "https://mock.trycloudflare.com",
+      }),
+    },
+  };
+  const script = "/assets/index-01234567.js";
+  for (const [path, status, extra] of [
+    ["/phone-api/session", 200, {}],
+    ["/", 200, {}],
+    ["/codex-local-image", 200, {}],
+    [script, 401, {}],
+    [script, 200, { "set-cookie": "fixture" }],
+    [script, 200, { "content-type": "text/html" }],
+    [script, 200, { "cache-control": "private" }],
+    [script, 200, { "x-codex-phone-static": "0" }],
+  ]) {
+    const res = await handleRequest(
+      new Request("https://worker.test" + path),
+      env,
+      async () =>
+        new Response("mock", {
+          status,
+          headers: {
+            "cache-control": "public, max-age=31536000, immutable",
+            "content-type": "text/javascript",
+            "x-codex-phone-static": "1",
+            ...extra,
+          },
+        }),
+    );
+    assert.equal(res.headers.get("cache-control"), "no-store");
+    assert.equal(res.headers.has("x-codex-phone-static"), false);
+  }
+});

@@ -49,7 +49,67 @@
       toggle.click();
   }
 
+  function wrapButton(block, diff = false) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "cp-wrap";
+    button.setAttribute("aria-label", label("自动折行", "Wrap long lines"));
+    button.setAttribute("aria-pressed", "false");
+    button.textContent = label("折行", "Wrap");
+    let left = 0;
+    button.addEventListener("click", () => {
+      const pane = block.querySelector(
+        diff ? ".diff-viewer-lines" : ".message-code-pre",
+      );
+      if (!pane) return;
+      const wrap = !block.classList.contains("cp-wrapped");
+      // A large patch may have thousands of rows. Anchor just the visible row
+      // while earlier lines reflow, without measuring the whole document.
+      let row, top;
+      if (diff) {
+        const rect = pane.getBoundingClientRect();
+        row = document
+          .elementFromPoint(rect.left + 8, rect.top + 2)
+          ?.closest(".diff-viewer-line");
+        if (row && !pane.contains(row)) row = null;
+        top = row?.getBoundingClientRect().top;
+      }
+      if (wrap) left = pane.scrollLeft;
+      block.classList.toggle("cp-wrapped", wrap);
+      button.setAttribute("aria-pressed", String(wrap));
+      button.textContent = wrap
+        ? label("不折行", "Unwrap")
+        : label("折行", "Wrap");
+      pane.scrollLeft = wrap ? 0 : left;
+      if (row) {
+        const rect = row.getBoundingClientRect();
+        // A formerly wrapped line can shrink to less than the old offset.
+        pane.scrollTop +=
+          rect.top -
+          Math.max(top, pane.getBoundingClientRect().top - rect.height + 4);
+      }
+    });
+    return button;
+  }
+
   function enhance(block) {
+    if (block.matches(".jump-to-latest-button")) {
+      if (block.querySelector(".cp-latest")) return;
+      const hint = label("回到最新消息", "Jump to latest output");
+      block.title = hint;
+      block.setAttribute("aria-label", hint);
+      const text = document.createElement("span");
+      text.className = "cp-latest";
+      text.textContent = label("最新", "Latest");
+      block.append(text);
+      return;
+    }
+    if (block.matches(".diff-viewer-meta")) {
+      const panel = block.closest(".diff-viewer-panel");
+      if (panel && !block.querySelector(".cp-wrap"))
+        block.append(wrapButton(panel, true));
+      return;
+    }
     if (block.querySelector(".cp-copy")) return;
     const code = block.querySelector(".message-code-pre code");
     if (!code) return;
@@ -75,7 +135,10 @@
         button.textContent = label("复制代码", "Copy code");
       }, 1800);
     });
-    block.append(button);
+    const tools = document.createElement("div");
+    tools.className = "cp-code-tools";
+    tools.append(wrapButton(block), button);
+    block.append(tools);
   }
   const root = document.getElementById("app");
   if (!root) return;
@@ -95,15 +158,16 @@
     },
     true,
   );
+  const targets =
+    ".message-code-block, .diff-viewer-meta, .jump-to-latest-button";
   const scan = (node) => {
     if (node.nodeType !== 1) return;
-    if (node.matches(".message-code-block")) enhance(node);
+    if (node.matches(targets)) enhance(node);
     else if (node.matches(".message-code-pre, .message-code-pre code")) {
       const block = node.closest(".message-code-block");
       if (block) enhance(block);
     }
-    if (node.childElementCount)
-      node.querySelectorAll(".message-code-block").forEach(enhance);
+    if (node.childElementCount) node.querySelectorAll(targets).forEach(enhance);
   };
   const observer = new MutationObserver((records) => {
     if (opening) openThreads();

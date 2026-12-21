@@ -48,6 +48,13 @@ const messages = new Map(
     relay_dns_failed:
       "电脑无法解析中继域名。请检查网络或在连接设置里填写代理。",
     relay_timeout: "外网检查超时，请确认电脑和手机都能访问中继地址。",
+    desktop_not_registered:
+      "中继还没收到电脑地址。首次连接请等待约一分钟，再检查隧道注册状态。",
+    desktop_unreachable:
+      "中继暂时无法连接电脑。请检查本机网关和隧道状态，保留手机配对。",
+    wrong_computer: "入口连接到了另一台电脑，请核对中继地址和设备身份。",
+    invalid_gateway:
+      "入口没有返回有效的设备信息。请核对 HTTPS 地址和转发路径。",
     configuration_invalid: "无法验证本机配置，请检查安装目录和设备身份。",
     installation_invalid: "安装版本尚未就绪，请重新运行安装或更新脚本。",
     service_not_running: "服务已停止。启动后即可连接这台电脑。",
@@ -362,6 +369,15 @@ async function panel([action, flag, path, ...extra]) {
     }
     if (relay?.reason === "dns") return report("relay_dns_failed");
     if (relay?.reason === "timeout") return report("relay_timeout");
+    if (
+      [
+        "desktop_not_registered",
+        "desktop_unreachable",
+        "wrong_computer",
+        "invalid_gateway",
+      ].includes(relay?.reason)
+    )
+      return report(relay.reason);
     const unsafe =
       relay?.ok === true ||
       [

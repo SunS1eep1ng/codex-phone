@@ -97,6 +97,7 @@ export function createRecoveryController({
   let initialized = false,
     epoch = "",
     disconnected = false,
+    disconnectVersion = 0,
     outage = 0;
   let pending = null,
     stopped = false,
@@ -107,6 +108,7 @@ export function createRecoveryController({
 
   function markDisconnected(reason = "network") {
     if (stopped) return;
+    disconnectVersion++;
     if (!disconnected) outage++;
     disconnected = true;
     notify({ kind: "waiting", reason, snapshot: latest });
@@ -134,16 +136,16 @@ export function createRecoveryController({
       return inFlight;
     }
     const requestedThread = getThreadId();
+    const version = disconnectVersion;
     inFlight = (async () => {
       let result;
       try {
         result = await fetchSnapshot(requestedThread, { probe: true });
-      } catch (error) {
+      } catch {
         markDisconnected("network");
-        notify({ kind: "waiting", reason: "network", error, snapshot: latest });
         return;
       }
-      if (stopped) return;
+      if (stopped || version !== disconnectVersion) return;
       if (requestedThread !== getThreadId()) {
         queued = true;
         return;
@@ -155,26 +157,21 @@ export function createRecoveryController({
         return;
       }
       if (!nativeReady(result)) {
-        markDisconnected("desktop");
+        markDisconnected(waitReason(result));
         return;
       }
       const changed = initialized && epoch !== String(result.epoch);
       const recovered = disconnected;
-      if (changed || recovered) {
+      const switched = pending && pending.thread !== requestedThread;
+      if (changed || recovered || switched) {
         const probeEpoch = String(result.epoch);
         try {
           result = await fetchSnapshot(requestedThread, { probe: false });
-        } catch (error) {
+        } catch {
           markDisconnected("network");
-          notify({
-            kind: "waiting",
-            reason: "network",
-            error,
-            snapshot: latest,
-          });
           return;
         }
-        if (stopped) return;
+        if (stopped || version !== disconnectVersion) return;
         if (requestedThread !== getThreadId()) {
           queued = true;
           return;
@@ -186,27 +183,35 @@ export function createRecoveryController({
           return;
         }
         if (!nativeReady(result) || String(result.epoch) !== probeEpoch) {
-          markDisconnected("desktop");
+          markDisconnected(waitReason(result));
           return;
         }
       }
       initialized = true;
       epoch = String(result.epoch);
       disconnected = false;
-      if (changed || recovered) {
+      if (changed || recovered || switched) {
         const key = `${epoch}\n${requestedThread}\n${outage}`;
-        if (!handled.has(key)) pending = { key, snapshot: result };
+        if (!handled.has(key))
+          pending = { key, snapshot: result, thread: requestedThread };
       }
       if (pending) {
         pending.snapshot = {
           ...pending.snapshot,
           uncertainOperations: result.uncertainOperations || [],
         };
-        tryReload();
+        if (!tryReload() && deferReload()) notify(null);
       } else
         notify(
           result.uncertainOperations?.length
-            ? { kind: "uncertain", snapshot: result }
+            ? {
+                kind: result.uncertainOperations.every(
+                  (op) => op.state === "pending",
+                )
+                  ? "pending"
+                  : "uncertain",
+                snapshot: result,
+              }
             : null,
         );
     })();
@@ -238,11 +243,16 @@ export function createRecoveryController({
   };
 }
 
+function waitReason(result) {
+  if (["desktop_not_registered", "desktop_unreachable"].includes(result?.error))
+    return result.error;
+  return result?.connection ? "desktop" : "network";
+}
+
 export function installBrowserRecovery({
   window,
   document,
   pollIntervalMs = 15000,
-  resumeAfterMs = 60000,
 } = {}) {
   window ||= globalThis.window;
   document ||= window?.document;
@@ -254,13 +264,34 @@ export function installBrowserRecovery({
     .startsWith("zh");
   const text = (cn, en) => (zh ? cn : en);
   let banner = null,
-    hiddenAt = 0,
     timer = null,
+    retryTimer = null,
+    retryDelay = 1500,
     controller,
     acknowledging = false,
     disposed = false;
   function notify(notice) {
     if (disposed) return;
+    if (retryTimer !== null) window.clearTimeout(retryTimer);
+    retryTimer = null;
+    if (
+      notice?.kind === "waiting" &&
+      notice.reason !== "offline" &&
+      notice.reason !== "authorization" &&
+      document.visibilityState !== "hidden" &&
+      window.navigator.onLine !== false
+    ) {
+      retryTimer = window.setTimeout(() => {
+        retryTimer = null;
+        if (
+          !disposed &&
+          document.visibilityState !== "hidden" &&
+          window.navigator.onLine !== false
+        )
+          void controller.refresh({ join: true });
+      }, retryDelay);
+      retryDelay = Math.min(12000, retryDelay * 2);
+    } else retryDelay = 1500;
     if (!notice) {
       banner?.remove();
       banner = null;
@@ -277,6 +308,18 @@ export function installBrowserRecovery({
     }
     const count = notice.snapshot?.uncertainOperations?.length || 0;
     const messages = {
+      offline: text(
+        "手机离线，联网后自动恢复。",
+        "Offline. Reconnecting when the network returns.",
+      ),
+      desktop_not_registered: text(
+        "中继尚未收到电脑地址。请检查电脑端的连接状态。",
+        "Waiting for your PC to register its address with the relay.",
+      ),
+      desktop_unreachable: text(
+        "中继在线，电脑暂时不可达。正在重试。",
+        "The relay is online. Retrying the connection to your PC.",
+      ),
       waiting: text(
         notice.reason === "network" || notice.reason === "offline"
           ? "手机暂时无法访问入口，正在重连。请检查网络和 VPN 分流。"
@@ -297,6 +340,10 @@ export function installBrowserRecovery({
         "有操作仍在等待结果或尚未确认，请先核对会话记录，避免重复发送。",
         "Some operation results are pending or unconfirmed. Check conversation history before sending again.",
       ),
+      pending: text(
+        "正在等待电脑确认操作，请勿重复发送。",
+        "Waiting for your PC to confirm. Avoid sending again.",
+      ),
       "ack-error": text(
         "暂未确认核对结果是否已保存。请重新检查，不要因此重复发送任务。",
         "The review acknowledgement could not be confirmed. Check again; do not resend the task because of this error.",
@@ -304,8 +351,8 @@ export function installBrowserRecovery({
     };
     const message = document.createElement("span");
     message.textContent =
-      (messages[notice.kind] || messages.waiting) +
-      (count && notice.kind !== "uncertain"
+      (messages[notice.reason] || messages[notice.kind] || messages.waiting) +
+      (count && !["uncertain", "pending"].includes(notice.kind)
         ? text(
             ` 另有 ${count} 项操作结果未确认，请先核对记录，勿重复发送。`,
             ` ${count} operation result(s) are unconfirmed; check history before sending again.`,
@@ -387,6 +434,7 @@ export function installBrowserRecovery({
       params.set("pageId", pageId);
       if (threadId) params.set("threadId", threadId);
       if (probe) params.set("probe", "1");
+      else params.set("summary", "1");
       const query = params.size ? "?" + params : "";
       const response = await window.fetch("/phone-api/recovery" + query, {
         method: "GET",
@@ -405,29 +453,28 @@ export function installBrowserRecovery({
     fetchSnapshot,
     getThreadId: () => parseThreadId(window.location.hash),
     hasDraft: () => hasUnsentDraft(document),
-    deferReload: () => !!document.querySelector?.(".cp-pictures[open]"),
+    deferReload: () =>
+      document.visibilityState === "hidden" ||
+      !!document.querySelector?.(
+        ".cp-pictures[open], .cp-act[open], .diff-viewer-backdrop, .image-modal-backdrop",
+      ),
     reload: () => window.location.reload(),
     notify,
   });
   const check = () => void controller.refresh();
-  const resume = () => {
-    controller.markDisconnected("resume");
-    return controller.refresh({ join: true });
-  };
+  // A pause alone says nothing about the WebSocket. Its close advances the
+  // gateway's page epoch, so a healthy resume needs only a lightweight probe.
+  const resume = () => controller.refresh({ join: true });
   const offline = () => controller.markDisconnected("offline");
-  const online = () => {
-    controller.markDisconnected("online");
-    check();
-  };
+  const online = () => check();
   const visibility = () => {
     if (document.visibilityState === "hidden") {
-      hiddenAt = Date.now();
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
+      retryTimer = null;
+      retryDelay = 1500;
       return;
     }
-    const longPause = hiddenAt && Date.now() - hiddenAt >= resumeAfterMs;
-    hiddenAt = 0;
-    if (longPause) void resume();
-    else void controller.refresh({ join: true });
+    if (window.navigator.onLine !== false) void resume();
   };
   const pageshow = (event) => {
     // A fresh page already probed on install. A restored page needs a resync.
@@ -437,10 +484,16 @@ export function installBrowserRecovery({
   window.addEventListener("online", online);
   window.addEventListener("pageshow", pageshow);
   window.addEventListener("hashchange", check);
+  window.addEventListener("codex-phone-activity-closed", resume);
   document.addEventListener("visibilitychange", visibility);
   timer = window.setInterval(
     () => {
-      if (document.visibilityState !== "hidden") check();
+      if (
+        document.visibilityState !== "hidden" &&
+        window.navigator.onLine !== false &&
+        retryTimer === null
+      )
+        void resume();
     },
     Math.max(5000, pollIntervalMs),
   );
@@ -452,10 +505,12 @@ export function installBrowserRecovery({
       disposed = true;
       controller.stop();
       window.clearInterval(timer);
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
       window.removeEventListener("offline", offline);
       window.removeEventListener("online", online);
       window.removeEventListener("pageshow", pageshow);
       window.removeEventListener("hashchange", check);
+      window.removeEventListener("codex-phone-activity-closed", resume);
       document.removeEventListener("visibilitychange", visibility);
       banner?.remove();
       banner = null;

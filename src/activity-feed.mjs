@@ -72,27 +72,114 @@ function compactStatus(status) {
   return { type, activeFlags };
 }
 
+const terminal = (status) => status === "completed" || status === "failed";
+const activityResultAt = Symbol("activityResultAt");
+const active = (status) =>
+  ["active", "inProgress", "in_progress"].includes(status?.type ?? status);
+const millis = (time) =>
+  Number.isFinite(time) && time > 0 ? (time >= 1e12 ? time : time * 1000) : 0;
+
+// thread/list usually omits turns. Remember only explicit native outcomes for
+// this driver session. Silence, disappearing rows and active -> idle transitions
+// are not evidence of success. Never retain turn items or fetch histories here.
+export function trackActivityTurns(driver, now = Date.now) {
+  const turns = new Map();
+  const reset = () => turns.clear();
+  function observe(event) {
+    const notification = event?.kind === "notification";
+    const method = notification ? event.payload?.method : null;
+    const params = notification ? event.payload?.params : event?.payload;
+    const id = params?.threadId;
+    if (!validId(id)) return;
+    const previous = turns.get(id);
+    if (
+      (method === "thread/status/changed" && active(params.status)) ||
+      (event.kind === "conversationState" &&
+        (params.active === true ||
+          active(params.runtimeStatus) ||
+          millis(params.updatedAt) > previous?.at))
+    ) {
+      if (previous?.status) turns.delete(id);
+      return;
+    }
+    if (method !== "turn/started" && method !== "turn/completed") return;
+    const turn = params.turn;
+    const pending = method === "turn/started";
+    if (!pending && previous?.pending && previous.turnId !== turn?.id) return;
+    if (
+      !pending &&
+      previous?.status &&
+      previous.turnId === turn?.id &&
+      previous.status === turn.status
+    )
+      return;
+    turns.delete(id);
+    if (!validId(turn?.id)) return;
+    if (!pending && !terminal(turn.status)) return;
+    turns.set(id, {
+      turnId: turn.id,
+      pending,
+      status: pending ? null : turn.status,
+      at: now(),
+    });
+    if (turns.size > 128) turns.delete(turns.keys().next().value);
+  }
+  driver.on?.("event", observe);
+  driver.on?.("disconnect", reset);
+  return {
+    async rpc(method, params) {
+      const result = await driver.rpc(method, params);
+      if (method !== "thread/list" || !Array.isArray(result?.data))
+        return result;
+      const data = result.data.map((thread) => {
+        const entry = turns.get(thread?.id);
+        if (!entry?.status) return thread;
+        const updated = millis(thread.updatedAt);
+        if (
+          !updated ||
+          updated > entry.at ||
+          now() - entry.at > 86400000 ||
+          thread.inProgress ||
+          active(thread.status) ||
+          thread.turnStatus ||
+          thread.turns?.length
+        ) {
+          turns.delete(thread.id);
+          return thread;
+        }
+        return {
+          ...thread,
+          turnStatus: entry.status,
+          [activityResultAt]: entry.at,
+        };
+      });
+      return { ...result, data };
+    },
+    close() {
+      driver.off?.("event", observe);
+      driver.off?.("disconnect", reset);
+      reset();
+    },
+  };
+}
+
 function compactThread(thread) {
   const status = compactStatus(thread.status);
   const timestamp = thread.updatedAt ?? thread.createdAt;
   const lastTurn = Array.isArray(thread.turns) ? thread.turns.at(-1) : null;
+  const turnStatus = thread.turnStatus ?? lastTurn?.status;
+  const inProgress =
+    thread.inProgress === true ||
+    [status, thread.turnStatus, lastTurn?.status].some(active);
   return {
     id: thread.id,
     name: title(thread),
     project: projectName(thread.cwd),
-    updatedAt:
-      Number.isFinite(timestamp) && timestamp > 0
-        ? Math.floor(timestamp >= 1e12 ? timestamp / 1000 : timestamp)
-        : 0,
+    updatedAt: Math.floor(millis(timestamp) / 1000),
     status,
-    inProgress:
-      thread.inProgress === true ||
-      [status?.type ?? status, thread.turnStatus, lastTurn?.status].some(
-        (value) =>
-          value === "active" ||
-          value === "inProgress" ||
-          value === "in_progress",
-      ),
+    inProgress,
+    ...(!inProgress && terminal(turnStatus) ? { turnStatus } : {}),
+    ...(thread[activityResultAt] ? { resultAt: thread[activityResultAt] } : {}),
     hasUnreadTurn: thread.hasUnreadTurn === true,
   };
 }

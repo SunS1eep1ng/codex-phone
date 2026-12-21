@@ -53,6 +53,24 @@ const matches = (b, type) => {
 export function createThreadImages(deviceId, readThread) {
   const recent = new Map();
   const pending = new Map();
+  // A message thumbnail can arrive while the gallery is opening. Both need
+  // the same native snapshot, but neither needs to keep the full history.
+  function readOnce(threadId) {
+    if (!pending.has(threadId))
+      pending.set(
+        threadId,
+        Promise.resolve()
+          .then(() => readThread(threadId))
+          .then(({ thread }) => {
+            if (thread?.id !== threadId || !Array.isArray(thread.turns))
+              throw Error("wrong_history");
+            const paths = remember(thread);
+            return { thread, paths };
+          })
+          .finally(() => pending.delete(threadId)),
+      );
+    return pending.get(threadId);
+  }
   // Opening the gallery always reads the latest Desktop history. Only subsequent
   // pages of the same scan can reuse this small in-memory index.
   const scans = new Map();
@@ -66,10 +84,7 @@ export function createThreadImages(deviceId, readThread) {
     )
       return cache.turns;
     scans.delete(key);
-    const { thread } = await readThread(threadId);
-    if (thread?.id !== threadId || !Array.isArray(thread.turns))
-      throw Error("wrong_history");
-    remember(thread);
+    const { thread } = await readOnce(threadId);
     const turns = galleryTurns(thread.turns);
     // Only keep an index of small references between pages.
     if (
@@ -109,24 +124,12 @@ export function createThreadImages(deviceId, readThread) {
     recent.delete(thread.id);
     recent.set(thread.id, { paths, expires: Date.now() + 60000 });
     if (recent.size > 16) recent.delete(recent.keys().next().value);
+    return paths;
   }
   async function known(threadId, path) {
     const hit = recent.get(threadId);
     if (hit?.expires > Date.now() && hit.paths.has(path)) return true;
-    if (!pending.has(threadId))
-      pending.set(
-        threadId,
-        Promise.resolve()
-          .then(() => readThread(threadId))
-          .then(({ thread }) => {
-            if (thread?.id !== threadId || !Array.isArray(thread.turns))
-              throw Error("wrong_history");
-            remember(thread);
-            return recent.get(threadId).paths;
-          })
-          .finally(() => pending.delete(threadId)),
-      );
-    return (await pending.get(threadId)).has(path);
+    return (await readOnce(threadId)).paths.has(path);
   }
   async function serve(url, res, authorized) {
     const q = url.searchParams;

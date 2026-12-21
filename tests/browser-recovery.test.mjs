@@ -65,11 +65,16 @@ test("fresh pageshow and overlapping foreground checks reuse the initial probe",
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(calls.length, 1);
     assert.match(calls[0], /probe=1/);
+    // A native resume used to force a full snapshot and page reload even
+    // when the same document's WebSocket survived the entire pause.
+    await controller.resume();
+    assert.equal(calls.length, 2);
+    assert.match(calls[1], /probe=1/);
     window.location.hash = "#/device/pc/thread/two";
     window.dispatchEvent(new Event("hashchange"));
     await controller.check();
-    assert.equal(calls.length, 2);
-    assert.match(calls[1], /threadId=two/);
+    assert.equal(calls.length, 3);
+    assert.match(calls[2], /threadId=two/);
   } finally {
     controller.stop();
   }
@@ -384,4 +389,56 @@ test("the device overview also retrieves a full approval snapshot after recovery
   assert.equal(calls.filter((call) => !call.probe).length, 1);
   assert(calls.every((call) => call.id === ""));
   controller.stop();
+});
+
+test("pending operations and different outages have distinct guidance", async () => {
+  const h = harness();
+  h.packet = ready("one", {
+    uncertainOperations: [{ id: "write", state: "pending" }],
+  });
+  await h.controller.refresh();
+  assert.equal(h.notices.at(-1).kind, "pending");
+  for (const reason of ["desktop_not_registered", "desktop_unreachable"]) {
+    h.packet = { httpStatus: 503, error: reason };
+    await h.controller.refresh();
+    assert.equal(h.notices.at(-1).reason, reason);
+  }
+  assert.equal(h.reloads.length, 0);
+});
+
+test("offline while a probe is returning invalidates the old response", async () => {
+  let complete,
+    reads = 0;
+  const c = createRecoveryController({
+    getThreadId: () => "current",
+    hasDraft: () => false,
+    fetchSnapshot: () => {
+      reads++;
+      return new Promise((resolve) => {
+        complete = resolve;
+      });
+    },
+    notify: () => {},
+    reload: () => assert.fail("old probe must not reload"),
+  });
+  const pending = c.refresh();
+  c.markDisconnected("offline");
+  complete(ready());
+  await pending;
+  assert.equal(c.state.disconnected, true);
+  assert.equal(reads, 1);
+  c.stop();
+});
+test("leaving Activity for a different thread revalidates before a deferred reload", async () => {
+  const h = harness();
+  await h.controller.refresh();
+  h.draft = true;
+  h.packet = ready("epoch-2", { threadId: "native-thread" });
+  await h.controller.refresh();
+  h.draft = false;
+  h.thread = "next";
+  h.packet = ready("epoch-2", { threadId: "next" });
+  await h.controller.refresh();
+  assert.equal(h.reloads.length, 1);
+  assert.equal(h.reloads[0].threadId, "next");
 });

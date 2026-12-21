@@ -119,7 +119,28 @@ export async function handleRequest(request, env, upstreamFetch = fetch) {
   // WebSocket upgrades must retain the upstream response's webSocket handle.
   if (response.status === 101) return response;
   const outgoing = new Headers(response.headers);
-  outgoing.set("cache-control", "no-store");
+  const staticScript = /^\/assets\/[\w.-]+-[\w-]{8}\.(js|css)$/.test(
+    url.pathname,
+  )
+    ? !url.search
+    : ["/phone-mobile.css", "/phone-recovery.js"].includes(url.pathname) &&
+      /^\?v=[0-9a-f]{16}$/.test(url.search);
+  const cacheable =
+    staticScript &&
+    request.method === "GET" &&
+    response.status === 200 &&
+    outgoing.get("x-codex-phone-static") === "1" &&
+    outgoing.get("cache-control") === "public, max-age=31536000, immutable" &&
+    !outgoing.has("set-cookie") &&
+    !outgoing.has("set-cookie2") &&
+    (url.pathname.endsWith(".css")
+      ? /^text\/css\b/i
+      : /^(?:text|application)\/javascript\b/i
+    ).test(outgoing.get("content-type") || "");
+  if (!cacheable) {
+    outgoing.set("cache-control", "no-store");
+    outgoing.delete("x-codex-phone-static");
+  }
   outgoing.set("x-content-type-options", "nosniff");
   const location = outgoing.get("location");
   if (location) {

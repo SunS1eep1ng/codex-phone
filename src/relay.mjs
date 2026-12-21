@@ -15,6 +15,7 @@ import {
 } from "./state.mjs";
 import { downloadVerified, lock } from "../scripts/prepare-upstream.mjs";
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
+const exited = (child) => child.exitCode != null || child.signalCode != null;
 async function remoteFetch(url, options = {}, proxy = "") {
   if (!proxy)
     return fetch(url, {
@@ -42,14 +43,19 @@ async function remoteFetch(url, options = {}, proxy = "") {
           data.push(b);
         });
         res.on("error", reject);
-        res.on("end", () =>
-          resolve(
-            new Response(Buffer.concat(data), {
-              status: res.statusCode,
-              headers: res.headers,
-            }),
-          ),
-        );
+        res.on("end", () => {
+          try {
+            const noBody = [204, 205, 304].includes(res.statusCode);
+            resolve(
+              new Response(noBody ? null : Buffer.concat(data), {
+                status: res.statusCode,
+                headers: res.headers,
+              }),
+            );
+          } catch (error) {
+            reject(error);
+          }
+        });
       },
     );
     req.on("error", reject);
@@ -79,7 +85,73 @@ export async function rejectsAnonymousWS(endpoint, proxy = "") {
     ws.once("error", reject);
   });
 }
-export async function probeRelay(config) {
+const identityAdvice = {
+  desktop_not_registered:
+    "The relay has no PC address yet. Allow a minute for registration, then check the tunnel.",
+  desktop_unreachable:
+    "The relay cannot reach the PC. Check the tunnel and the local gateway.",
+  wrong_computer:
+    "This endpoint belongs to another PC. Verify the address before pairing.",
+  invalid_gateway:
+    "Check that the HTTPS endpoint forwards /phone-api/info to this gateway.",
+  network: "Check your network, proxy and TLS settings.",
+  timeout: "Retry after checking the connection to the relay.",
+  dns: "Check the relay domain and process proxy settings.",
+};
+export async function probeIdentity(
+  config,
+  {
+    request = remoteFetch,
+    endpoint = config.relay.endpoint,
+    signal,
+    workerOnly = false,
+  } = {},
+) {
+  const failure = (reason) => ({
+    ok: false,
+    code: "relay_unavailable",
+    reason,
+    message: reason,
+    next: [identityAdvice[reason]],
+  });
+  try {
+    const response = await request(
+      httpsOrigin(endpoint) +
+        (workerOnly ? "/_bridge/health" : "/phone-api/info"),
+      { redirect: "error", signal, cache: "no-store" },
+      config.proxy,
+    );
+    const info = await response.json().catch(() => null);
+    if (!response.ok) {
+      if (response.status === 503 && info?.error === "desktop_not_registered")
+        return failure("desktop_not_registered");
+      if ([502, 503, 504, 521, 522, 523, 524, 530].includes(response.status))
+        return failure("desktop_unreachable");
+      return failure("invalid_gateway");
+    }
+    if (
+      typeof info?.deviceId !== "string" ||
+      !/^[\w.:-]{1,128}$/.test(info.deviceId)
+    )
+      return failure("invalid_gateway");
+    if (workerOnly && info.service !== "codex-phone-gateway")
+      return failure("invalid_gateway");
+    if (info.deviceId !== config.deviceId) return failure("wrong_computer");
+    return { ok: true, identity: true };
+  } catch (e) {
+    return failure(
+      ["ENOTFOUND", "EAI_AGAIN"].includes(e.cause?.code || e.code)
+        ? "dns"
+        : e.name === "TimeoutError" || /timeout|timed out/i.test(e.message)
+          ? "timeout"
+          : "network",
+    );
+  }
+}
+export async function probeRelay(
+  config,
+  { request = remoteFetch, checkWS = rejectsAnonymousWS } = {},
+) {
   if (!config.relay.endpoint)
     return {
       ok: false,
@@ -88,11 +160,9 @@ export async function probeRelay(config) {
     };
   try {
     const url = httpsOrigin(config.relay.endpoint);
-    const r = await remoteFetch(url + "/phone-api/info", {}, config.proxy);
-    const info = await r.json();
-    if (!r.ok || info.deviceId !== config.deviceId)
-      throw Error("wrong_computer");
-    const rejection = await remoteFetch(
+    const identity = await probeIdentity(config, { request });
+    if (!identity.ok) return identity;
+    const rejection = await request(
       url + "/codex-api/rpc",
       {
         method: "POST",
@@ -102,7 +172,7 @@ export async function probeRelay(config) {
       config.proxy,
     );
     if (rejection.status !== 401) throw Error("authentication_boundary_failed");
-    await rejectsAnonymousWS(url, config.proxy);
+    await checkWS(url, config.proxy);
     return {
       ok: true,
       identity: true,
@@ -161,6 +231,10 @@ export class CloudflareRelay {
       monitorIntervalMs: 4000,
       stopTimeoutMs: 1500,
       probe: probeRelay,
+      identity: probeIdentity,
+      propagationMs: 90000,
+      probeIntervalMs: 60000,
+      repairCooldownMs: 600000,
       now: Date.now,
       restartBackoffMs: 8000,
       restartMaxBackoffMs: 60000,
@@ -180,6 +254,8 @@ export class CloudflareRelay {
     this.recovering = null;
     this.nextStartAt = 0;
     this.invalidations = 0;
+    this.watch = null;
+    this.repairAfter = 0;
     this.logfile = join(dir, "cloudflared.log");
   }
   current(generation, child) {
@@ -224,6 +300,7 @@ export class CloudflareRelay {
     const generation = ++this.generation;
     this.epoch = (this.config.deviceId || "local") + ":tunnel:" + generation;
     this.origin = "";
+    this.resetWatch();
     this.startAbort = new AbortController();
     const promise = this.startInner(generation, this.startAbort.signal);
     this.starting = promise;
@@ -283,6 +360,7 @@ export class CloudflareRelay {
       if (!this.current(generation, child)) return;
       this.child = null;
       this.origin = "";
+      this.resetWatch();
       this.error =
         error?.message || "Tunnel child exited; waiting for recovery.";
       ++this.generation;
@@ -301,16 +379,18 @@ export class CloudflareRelay {
   async tick(logfile = this.logfile, generation = this.generation) {
     if (!this.current(generation)) return;
     if (!this.child) return this.start();
+    if (this.retiring === this.child) return;
     const child = this.child;
     let text;
     try {
       text = await this.dependencies.readLog(logfile, "utf8");
     } catch (error) {
-      if (this.current(generation, child))
-        this.error = "TUNNEL_LOG_READ_FAILED: " + error.code;
-      return;
+      if (!this.current(generation, child)) return;
+      this.error = "TUNNEL_LOG_READ_FAILED: " + error.code;
     }
     if (!this.current(generation, child)) return;
+    if (text != null && this.error?.startsWith("TUNNEL_LOG_READ_FAILED:"))
+      this.error = null;
     // Quick Tunnels can be invalidated while cloudflared remains alive and
     // retries forever. A fresh tunnel is required after this terminal rejection.
     const log = String(text || "");
@@ -321,10 +401,74 @@ export class CloudflareRelay {
     ) {
       return this.retireInvalidatedChild(generation, child);
     }
-    const origin = String(text || "")
-      .match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/g)
-      ?.at(-1);
-    if (!origin || origin === this.origin) return;
+    // After registration a rotated or locked log must not disable route probes.
+    const origin =
+      log.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/g)?.at(-1) ||
+      this.origin;
+    if (!origin) return;
+    if (origin === this.origin)
+      return this.checkRoute(generation, child, origin);
+    return this.registerOrigin(generation, child, origin);
+  }
+  resetWatch() {
+    this.watch?.controller?.abort();
+    this.watch = null;
+  }
+  async checkRoute(generation, child, origin) {
+    const watch = this.watch;
+    const { now, identity, probeIntervalMs, repairCooldownMs } =
+      this.dependencies;
+    if (!watch || watch.controller || this.registration || now() < watch.next)
+      return;
+    const current = () =>
+      this.current(generation, child) &&
+      this.origin === origin &&
+      this.watch === watch;
+    const controller = new AbortController();
+    watch.controller = controller;
+    const probe = (endpoint, workerOnly = false) =>
+      identity(this.config, {
+        endpoint,
+        workerOnly,
+        signal: AbortSignal.any([
+          controller.signal,
+          AbortSignal.timeout(12000),
+        ]),
+      });
+    try {
+      const fixed = await probe(this.config.relay.endpoint);
+      if (!current()) return;
+      // A local DNS outage, TLS/proxy issue or foreign device is never proof
+      // of a bad tunnel. Allow the Worker's KV entry to propagate first.
+      if (
+        !["desktop_not_registered", "desktop_unreachable"].includes(
+          fixed.reason,
+        )
+      ) {
+        watch.failures = 0;
+        if (fixed.ok) this.invalidations = 0;
+        return;
+      }
+      if (++watch.failures < 3 || now() < this.repairAfter) return;
+      const worker = await probe(this.config.relay.endpoint, true);
+      if (!current() || !worker.ok) return;
+      const direct = await probe(origin);
+      if (!current() || this.registration) return;
+      watch.failures = 0;
+      if (direct.ok) {
+        this.repairAfter = now() + repairCooldownMs;
+        return await this.registerOrigin(generation, child, origin);
+      }
+      if (direct.reason === "desktop_unreachable") {
+        this.repairAfter = now() + repairCooldownMs;
+        return await this.retireInvalidatedChild(generation, child);
+      }
+    } finally {
+      watch.controller = null;
+      watch.next = now() + probeIntervalMs;
+    }
+  }
+  async registerOrigin(generation, child, origin) {
     if (this.registration?.generation === generation)
       return this.registration.promise;
     const registration = {
@@ -358,6 +502,11 @@ export class CloudflareRelay {
           return;
         if (!response.ok)
           throw Error("TUNNEL_REGISTRATION_FAILED: " + response.status);
+        this.resetWatch();
+        this.watch = {
+          failures: 0,
+          next: this.dependencies.now() + this.dependencies.propagationMs,
+        };
         this.origin = origin;
         this.error = null;
       } catch (error) {
@@ -377,7 +526,9 @@ export class CloudflareRelay {
   async retireInvalidatedChild(generation, child) {
     if (!this.current(generation, child)) return;
     if (this.recovering) return this.recovering;
+    this.resetWatch();
     const retiredGeneration = ++this.generation;
+    this.retiring = child;
     this.epoch =
       (this.config.deviceId || "local") + ":tunnel:" + retiredGeneration;
     this.origin = "";
@@ -385,13 +536,11 @@ export class CloudflareRelay {
       "TUNNEL_INVALIDATED: Cloudflare rejected the live tunnel; waiting to create a fresh tunnel.";
     this.registration?.controller.abort();
     this.registration = null;
-    const recovering = (async () => {
-      await this.stopChild(child);
+    // A signalled Node child may never have a numeric exitCode. The actual
+    // exit can also arrive after the bounded shutdown wait has elapsed.
+    const retired = () => {
       if (!this.current(retiredGeneration, child)) return;
-      if (child.exitCode === null || child.exitCode === undefined) {
-        this.error = "TUNNEL_STOP_FAILED: invalidated tunnel has not exited.";
-        return;
-      }
+      this.retiring = null;
       this.child = null;
       this.nextStartAt =
         this.dependencies.now() +
@@ -400,6 +549,14 @@ export class CloudflareRelay {
           this.dependencies.restartBackoffMs *
             2 ** Math.min(this.invalidations++, 8),
         );
+    };
+    child.once("exit", retired);
+    const recovering = (async () => {
+      await this.stopChild(child);
+      if (!this.current(retiredGeneration, child)) return;
+      if (exited(child)) retired();
+      else
+        this.error = "TUNNEL_STOP_FAILED: invalidated tunnel has not exited.";
     })();
     this.recovering = recovering;
     try {
@@ -425,7 +582,7 @@ export class CloudflareRelay {
       child.once?.("close", done);
       timer = setTimeout(() => {
         try {
-          if (child.kill("SIGKILL") === false && child.exitCode === null)
+          if (child.kill("SIGKILL") === false && !exited(child))
             this.error =
               "TUNNEL_STOP_FAILED: owned child did not acknowledge termination.";
         } catch (error) {
@@ -434,7 +591,7 @@ export class CloudflareRelay {
         done();
       }, this.dependencies.stopTimeoutMs);
       try {
-        if (child.exitCode !== null && child.exitCode !== undefined) done();
+        if (exited(child)) done();
         else child.kill();
       } catch (error) {
         this.error = "TUNNEL_STOP_FAILED: " + error.message;
@@ -445,6 +602,9 @@ export class CloudflareRelay {
   async stop() {
     if (this.stopping) return this.stopping;
     this.stopped = true;
+    this.resetWatch();
+    this.repairAfter = 0;
+    this.retiring = null;
     this.nextStartAt = 0;
     this.invalidations = 0;
     ++this.generation;

@@ -1,5 +1,5 @@
 // Own static cache only. Conversation/authentication HTML and APIs are network-only.
-export const STATIC_CACHE = "codex-phone-static-v1";
+export const STATIC_CACHE = "codex-phone-static-v2";
 const OWN_PREFIX = "codex-phone-static-";
 const LEGACY_PREFIX = "codexweb-shell-";
 
@@ -80,6 +80,28 @@ export async function handleWorkerFetch(request, { origin, fetch, caches }) {
     }
   }
   if (!isStaticPath(url.pathname)) return fetch(request);
+  // Only the gateway's versioned build files are immutable. Never mask a
+  // server response for an unversioned script, HTML, API, or a manual refresh.
+  const versioned = /^\/assets\/[\w.-]+-[\w-]{8}\.(js|css)$/.test(url.pathname)
+    ? !url.search
+    : ["/phone-mobile.css", "/phone-recovery.js"].includes(url.pathname) &&
+      /^\?v=[0-9a-f]{16}$/.test(url.search);
+  if (
+    versioned &&
+    !["no-store", "reload", "no-cache"].includes(request.cache)
+  ) {
+    try {
+      const cached = await (await caches.open(STATIC_CACHE)).match(request);
+      if (
+        cached &&
+        shouldCache(request, cached, origin) &&
+        /\bimmutable\b/i.test(cached.headers.get("cache-control") || "")
+      )
+        return cached;
+    } catch {
+      // Disabled storage must still allow a network load.
+    }
+  }
   try {
     const response = await fetch(request);
     if (shouldCache(request, response, origin)) {

@@ -5,6 +5,46 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createGateway, listen } from "../src/gateway.mjs";
 import { PhoneAuth } from "../src/auth.mjs";
+import { createThreadImages } from "../src/thread-images.mjs";
+
+test("overlapping gallery and thumbnail reads share a native snapshot, and failures can be retried", async () => {
+  const path = join(tmpdir(), "not-an-attachment.jpg");
+  const url = new URL("https://example.test/codex-local-image");
+  url.search = new URLSearchParams({
+    source: "desktop",
+    threadId: "one",
+    deviceId: "pc",
+    path,
+  });
+  const calls = [];
+  const images = createThreadImages("pc", async (id) => {
+    calls.push(id);
+    if (calls.length === 1) throw Error("offline");
+    return {
+      thread: {
+        id,
+        turns: [
+          { id: "first", items: [{ type: "agentMessage", text: "private" }] },
+        ],
+      },
+    };
+  });
+  const gallery = (id) => images.gallery(id, null, "phone");
+  await assert.rejects(gallery("one"), /offline/);
+  const [first, second, attachment, other] = await Promise.all([
+    gallery("one"),
+    gallery("one"),
+    images.serve(url, {}, () => true),
+    gallery("two"),
+  ]);
+  assert.deepEqual(calls, ["one", "one", "two"]);
+  assert.equal(attachment, false);
+  assert.deepEqual(first, [{ id: "first", items: [] }]);
+  assert.deepEqual(first, second);
+  assert.deepEqual(first, other);
+  await gallery("one");
+  assert.equal(calls.length, 4, "a later open always reads fresh history");
+});
 
 test("older user uploads stream over 8 MiB with full history, identity and session checks", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "phone-refs-"));

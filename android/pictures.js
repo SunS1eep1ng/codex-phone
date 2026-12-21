@@ -103,6 +103,8 @@
     const old = gallery;
     gallery = null;
     old.abort.abort();
+    stopTransfers(old);
+    clearTimeout(old.pageRetry);
     old.panel.close();
     old.panel.remove();
     window.codexPhoneRecovery?.check?.();
@@ -117,7 +119,7 @@
     }
     return close();
   }
-  function view(ui, index) {
+  function view(ui, url) {
     const img = el("img");
     const exit = el("button", t("返回", "Back"));
     exit.onclick = back;
@@ -127,61 +129,144 @@
     img.alt = t("正在加载原图…", "Opening original…");
     img.onerror = () => {
       img.alt = t("点按重试", "Tap to retry");
-      img.onclick = () => view(ui, index);
+      img.onclick = () => view(ui, url);
     };
-    img.src = ui.entries[index].url;
+    img.src = url;
     ui.viewer.replaceChildren(exit, pane);
     ui.viewer.hidden = false;
   }
   function progress(ui) {
-    const failed = ui.entries.filter((x) => x.state === "failed").length;
     ui.status.textContent = ui.pageError
       ? t("历史读取中断", "History interrupted")
-      : !ui.entries.length
-        ? ui.more
-          ? t("读取中…", "Reading…")
-          : t("没有图片", "No images")
-        : ui.done +
-          " / " +
-          ui.entries.length +
-          (ui.more ? "…" : "") +
-          (failed ? " · " + failed + t(" 张失败", " failed") : "");
-    ui.retry.hidden = !(failed || ui.pageError);
+      : ui.restart
+        ? t("正在更新图库…", "Refreshing images…")
+        : !ui.total
+          ? ui.more
+            ? t("读取中…", "Reading…")
+            : t("没有图片", "No images")
+          : ui.done +
+            " / " +
+            ui.total +
+            (ui.more ? "…" : "") +
+            (ui.failed ? " · " + ui.failed + t(" 张失败", " failed") : "");
+    ui.retry.hidden = !(ui.failed || ui.pageError);
   }
+  function stopTransfers(ui) {
+    ui.observer?.disconnect();
+    ui.visible.clear();
+    for (const entry of ui.entries.values()) {
+      clearTimeout(entry.retry);
+      if (entry.img) {
+        entry.img.onload = entry.img.onerror = null;
+        entry.img.removeAttribute("src");
+      }
+    }
+    ui.busy = 0;
+    ui.priority = null;
+    ui.waiting.clear();
+  }
+  // The old page stays on screen until a replacement first page succeeds.
+  // Reuse only thumbnails whose URLs occur in the refreshed history.
+  function replaceScan(ui) {
+    stopTransfers(ui);
+    for (const [url, entry] of ui.entries)
+      if (entry.canvas) {
+        entry.canvas.remove();
+        ui.previews.set(url, entry.canvas);
+      }
+    ui.grid.replaceChildren();
+    ui.entries.clear();
+    ui.seen.clear();
+    ui.total = ui.done = ui.failed = 0;
+    ui.restart = false;
+  }
+  function display(ui, button, canvas) {
+    if (canvas.parentNode) {
+      const copy = el("canvas");
+      copy.width = canvas.width;
+      copy.height = canvas.height;
+      copy.getContext("2d").drawImage(canvas, 0, 0);
+      canvas = copy;
+    }
+    button.replaceChildren(canvas);
+    ui.observer?.unobserve(button);
+    ui.visible.delete(button);
+    ui.done++;
+  }
+  // Each occurrence keeps its place in history. Repeated references to the
+  // same original share one transfer, decode and retry schedule in this scan.
   function enqueue(ui, url) {
     const button = el("button", "…");
-    const index = ui.entries.length;
-    const entry = { url, button, state: "waiting", attempt: 0 };
-    button.setAttribute("aria-label", t("图片 ", "Image ") + (index + 1));
-    ui.entries.push(entry);
+    let entry = ui.entries.get(url);
+    if (!entry) {
+      const canvas = ui.previews.get(url);
+      ui.previews.delete(url);
+      entry = {
+        url,
+        canvas,
+        buttons: [],
+        state: canvas ? "ready" : "waiting",
+        attempt: 0,
+      };
+      ui.entries.set(url, entry);
+      if (!canvas) ui.waiting.add(entry);
+    }
+    button.setAttribute("aria-label", t("图片 ", "Image ") + ++ui.total);
+    entry.buttons.push(button);
+    ui.byButton.set(button, entry);
     ui.grid.append(button);
+    if (entry.canvas) display(ui, button, entry.canvas);
+    else {
+      ui.observer?.observe(button);
+      if (entry.state === "failed") {
+        ui.failed++;
+        button.textContent = t("点按重试", "Retry");
+      }
+    }
     button.onclick = () => {
-      if (entry.state === "ready") return view(ui, index);
-      if (entry.state === "failed") retry(ui, entry);
-      else if (entry.state === "waiting") pump(ui, entry);
+      if (entry.state === "ready") return view(ui, url);
+      if (entry.state === "failed" || entry.state === "delay") retry(ui, entry);
+      if (entry.state === "waiting") {
+        ui.priority = entry;
+        pump(ui);
+      }
     };
   }
   function retry(ui, entry) {
+    clearTimeout(entry.retry);
+    if (entry.state === "failed") ui.failed -= entry.buttons.length;
     entry.state = "waiting";
     entry.attempt = 0;
-    entry.button.textContent = "…";
+    for (const button of entry.buttons) button.textContent = "…";
+    ui.waiting.add(entry);
     progress(ui);
-    pump(ui, entry);
   }
   // Two transfers at a time, with small canvas previews instead of retaining
   // dozens of full-resolution decoded bitmaps. Originals remain in ImageStore.
-  function pump(ui, priority) {
+  function pump(ui) {
     if (gallery !== ui || document.hidden) return;
-    while (ui.busy < 2) {
-      const entry = priority || ui.entries.find((e) => e.state === "waiting");
-      priority = null;
-      if (!entry) return;
+    while (ui.busy < 2 && ui.waiting.size) {
+      // Keep a tap queued even when both network slots are occupied.
+      let entry = ui.priority;
+      ui.priority = null;
+      if (!entry) {
+        for (const button of ui.visible) {
+          const candidate = ui.byButton.get(button);
+          if (ui.waiting.has(candidate)) {
+            entry = candidate;
+            break;
+          }
+        }
+      }
+      entry ??= ui.waiting.values().next().value;
+      ui.waiting.delete(entry);
       entry.state = "loading";
       ui.busy++;
-      const img = new Image();
+      const img = (entry.img = new Image());
       const settle = (ok) => {
         img.onload = img.onerror = null;
-        if (gallery !== ui) return;
+        entry.img = null;
+        if (gallery !== ui || ui.entries.get(entry.url) !== entry) return;
         ui.busy--;
         if (ok) {
           try {
@@ -195,9 +280,9 @@
             canvas
               .getContext("2d")
               .drawImage(img, 0, 0, canvas.width, canvas.height);
-            entry.button.replaceChildren(canvas);
+            for (const button of entry.buttons) display(ui, button, canvas);
+            entry.canvas = canvas;
             entry.state = "ready";
-            ui.done++;
           } catch {
             ok = false;
           }
@@ -205,14 +290,17 @@
         if (!ok) {
           if (++entry.attempt <= 2) {
             entry.state = "delay";
-            setTimeout(() => {
+            entry.retry = setTimeout(() => {
               if (gallery !== ui) return;
               entry.state = "waiting";
-              pump(ui, entry);
+              ui.waiting.add(entry);
+              pump(ui);
             }, entry.attempt * 1500);
           } else {
             entry.state = "failed";
-            entry.button.textContent = t("点按重试", "Retry");
+            ui.failed += entry.buttons.length;
+            for (const button of entry.buttons)
+              button.textContent = t("点按重试", "Retry");
           }
         }
         progress(ui);
@@ -225,6 +313,7 @@
   }
   async function pages(ui) {
     if (ui.reading || gallery !== ui || document.hidden) return;
+    clearTimeout(ui.pageRetry);
     ui.reading = true;
     ui.pageError = false;
     progress(ui);
@@ -235,7 +324,7 @@
           limit: "50",
           imagesOnly: "1",
         });
-        if (ui.before) q.set("beforeTurnId", ui.before);
+        if (!ui.restart && ui.before) q.set("beforeTurnId", ui.before);
         const task = new AbortController();
         const stop = () => task.abort();
         ui.abort.signal.addEventListener("abort", stop, { once: true });
@@ -247,6 +336,25 @@
             cache: "no-store",
             redirect: "error",
           });
+          // After Desktop rolls back a turn, the previous cursor can no
+          // longer be replayed. Reconcile once, then require an explicit retry
+          // if the history is still changing under us.
+          if (
+            response.status === 409 &&
+            q.has("beforeTurnId") &&
+            (await response.json()).error === "gallery_cursor_changed"
+          ) {
+            if (gallery !== ui) return;
+            ui.restart = true;
+            if (ui.restarted) {
+              ui.pageError = true;
+              progress(ui);
+              return;
+            }
+            ui.restarted = true;
+            progress(ui);
+            continue;
+          }
           if (!response.ok) throw Error();
           data = await response.json();
         } finally {
@@ -258,13 +366,19 @@
         if (thread?.id !== ui.ids.threadId || !Array.isArray(thread.turns))
           throw Error();
         const before = thread.turns[0]?.id;
-        if (data.hasMoreOlder && (!before || ui.seen.has(before)))
+        if (
+          data.hasMoreOlder &&
+          (!before || (!ui.restart && ui.seen.has(before)))
+        )
           throw Error();
+        const urls = collect(thread.turns, ui.ids);
+        if (ui.restart) replaceScan(ui);
         ui.seen.add(before);
         ui.before = before;
         ui.more = !!data.hasMoreOlder;
         ui.pageAttempts = 0;
-        for (const url of collect(thread.turns, ui.ids)) enqueue(ui, url);
+        for (const url of urls) enqueue(ui, url);
+        if (!ui.more) ui.previews.clear();
         progress(ui);
         pump(ui);
       }
@@ -273,7 +387,7 @@
         ui.pageError = true;
         progress(ui);
         if (++ui.pageAttempts <= 2)
-          setTimeout(() => {
+          ui.pageRetry = setTimeout(() => {
             if (gallery === ui && ui.pageError) pages(ui);
           }, 1500 * ui.pageAttempts);
       }
@@ -301,14 +415,30 @@
       viewer,
       retry: retryButton,
       status,
-      entries: [],
+      entries: new Map(),
+      waiting: new Set(),
+      previews: new Map(),
+      visible: new Set(),
+      byButton: new WeakMap(),
       pageAttempts: 0,
       more: true,
       seen: new Set(),
       abort: new AbortController(),
       busy: 0,
+      total: 0,
+      failed: 0,
       done: 0,
     });
+    if (typeof IntersectionObserver !== "undefined")
+      ui.observer = new IntersectionObserver(
+        (changes) => {
+          for (const { target, isIntersecting } of changes) {
+            if (isIntersecting && target.isConnected) ui.visible.add(target);
+            else ui.visible.delete(target);
+          }
+        },
+        { root: grid, rootMargin: "60px" },
+      );
     header.append(el("b", t("全部图片", "Images")), status, retryButton, leave);
     panel.append(header, grid, viewer);
     document.body.append(panel);
@@ -317,10 +447,12 @@
     retryButton.onclick = () => {
       if (ui.pageError) {
         ui.pageAttempts = 0;
+        ui.restarted = false;
         pages(ui);
       }
-      for (const entry of ui.entries)
+      for (const entry of ui.entries.values())
         if (entry.state === "failed") retry(ui, entry);
+      pump(ui);
     };
     panel.oncancel = (e) => {
       e.preventDefault();
@@ -390,7 +522,7 @@
     const ui = gallery;
     if (!ui || document.hidden) return;
     if (ui.more) pages(ui);
-    for (const entry of ui.entries)
+    for (const entry of ui.entries.values())
       if (entry.state === "failed") retry(ui, entry);
     pump(ui);
   };
