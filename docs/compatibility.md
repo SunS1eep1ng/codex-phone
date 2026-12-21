@@ -1,5 +1,20 @@
 # Compatibility and acceptance / 兼容与验收
 
+## v0.3.0 prerelease / 预发行版
+
+| Environment / 环境 | Verified locally / 本地验证 |
+| --- | --- |
+| Windows 11 x64 | 152 Node tests, 50 WPF checks. The packaged installer passed isolated installation, upgrade, injected rollback, menu, gateway, pairing and cleanup with a simulated Desktop. 隔离安装、升级、故障回退、菜单、网关、模拟配对与清理通过 |
+| Codex Desktop 26.1215.5372.0 | Read-only native thread list and same-thread history passed. 原生会话列表和历史只读检查通过 |
+| Relay and cache / 中继与缓存 | Local Chromium, the Worker forwarding function and the built service worker fetched four core entry files once across two visits. Synthetic faults covered registration loss, direct tunnel failure, DNS, a different PC, log rotation and delayed process exit. 隔离 Chromium 二次打开未重复传输四个入口文件，模拟外网故障与延迟退出 |
+| History and images / 长会话与图片 | Three 50-turn pages from 500 synthetic turns used one native read. A stale cursor and a later page failure recovered to 64/64 gallery entries in Chromium. 500 轮模拟历史连续翻三页只读一次，图库在游标和网络故障后恢复 64 个条目 |
+| Android client / 安卓 | Public APK versionCode 8, min API 26, target 35, same project certificate. JVM checks covered WPF QR decoding, previous links, offline waiting, bounded retries, renewal throttling and image storage. 原签名 APK，二维码、旧链接、离线等待、重试上限、续期与图片缓存已做 JVM 检查 |
+| Mobile interface / 移动界面 | Isolated Chromium at 320/360/390/430 CSS pixels, light and dark screens, alert deduplication, draft guard, code and diff wrapping. 17 WebKit checks with local fixtures, including healthy resume, interrupted requests and zero write replays. 模拟窄屏、提醒、草稿、代码折行和恢复，无自动重发 |
+
+**Open hardware checks** — A physical Android upgrade, camera pairing, real sends and approvals, mobile network switching, live Cloudflare redeployment and rotation, and Windows sign-in remain untested. The Windows EXE lacks an Authenticode signature. Alerts run in the foreground.
+
+**待实机验证**　Android 覆盖安装、相机扫码、真实发送和审批、移动数据切换、真实 Cloudflare 重新部署与隧道轮换、Windows 重新登录。Windows 安装程序未做 Authenticode 签名。应用仅提供前台提醒。
+
 ## v0.2.0 prerelease / 预发行版
 
 [Release](https://github.com/SunS1eep1ng/codex-phone/releases/tag/v0.2.0) · [Windows and Android CI](https://github.com/SunS1eep1ng/codex-phone/actions/runs/50753248084) · `5067656`

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0 — Follow tasks from your phone / 手机活动与连接恢复
+
+- See pending decisions, running tasks, errors, unread updates and confirmed completions in Activity. Tap a foreground alert to return to the corresponding Desktop thread. Use the bell to mute alerts. Code and file changes now support line wrapping.
+- A healthy resume keeps the current page. Android waits for connectivity and lets you pause a retry. The gateway can reuse short-lived history snapshots for older pages. The gallery prioritizes selected pictures and recovers from changed cursors.
+- The Windows companion distinguishes registration, endpoint and identity errors and can repair a failed Cloudflare route. Update both applications. [Republish the Worker under the same account](docs/relay.md#cloudflare) to enable static asset reuse.
+- 活动中心分组展示待处理、进行中、出错、未读和明确完成的任务。点击前台提醒回到对应会话，铃铛可关闭提醒。阅读代码和文件变更时可切换折行。
+- 正常切回应用保留原页面。离线等待网络恢复，手机可暂停重试。连续翻页复用短期会话快照，图库优先加载点选图片，翻页位置失效后自动重扫一次。
+- Windows 面板分别提示未注册、电脑不可达和入口身份异常。对持续的 Cloudflare 通道故障自动复查和修复。升级两端后，可在原账号[重新发布 Worker](docs/relay.md#cloudflare)以启用界面缓存。
+
+[Acceptance / 实测范围](docs/compatibility.md) · [Version plan / 版本计划](docs/plan-v0.3.0.zh-CN.md)
+
 ## 0.2.0 — Install, pair and reconnect / 安装、配对与重连
 
 - Standalone Windows x64 Setup bundles Node, Wrangler, cloudflared and the panel. Choose Cloudflare or your own HTTPS gateway, enable tray startup and revoke phones in the UI. Updates preserve grants and attempt rollback on failure.

@@ -8,6 +8,11 @@ For the standalone installer, open **远程vibe → 重新检查**. The three ro
 | No workers.dev subdomain | Set up a free workers.dev subdomain in Workers & Pages, then retry with the same account. |
 | Relay offline while Desktop works | Check the endpoint on mobile data. Pause, open **连接设置** and check the optional app proxy. For custom HTTPS, verify the panel's current gateway port and WebSocket forwarding. |
 | Phone browser works but APK fails | Include the installed Android app in any per-app VPN rules. Test again without consuming a pairing code. |
+| No alert while locked | Activity checks other conversations while the app is visible. Check the bell setting. A completed status requires a native completion signal. |
+| Slow repeat opens after upgrading | Update both packages. A v0.2.0 Worker needs a [same-account redeploy](relay.md#cloudflare) to permit script and style caching. |
+| `desktop_not_registered` | The fixed address has no route to the PC yet. Keep the service open, allow KV to update, then check tunnel registration. |
+| `desktop_unreachable` | Check the PC gateway and tunnel. Managed Cloudflare checks for persistent failures. Existing pairing can be retained. |
+| `invalid_gateway` | Check that the HTTPS origin returns device information at `/phone-api/info` and does not redirect to a login page. |
 | Login startup shows a paused service | Choose **开启服务** once. A deliberate pause survives Windows sign-in. |
 
 The [deployment guide](agent-setup.md) shows how to use the bundled runtime for diagnostics. The commands below are for source installations.

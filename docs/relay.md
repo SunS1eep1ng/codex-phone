@@ -6,6 +6,14 @@ The phone needs a stable HTTPS origin with WSS support. A provider implements co
 
 ## Cloudflare
 
+**Upgrades from v0.2.0** — Update Windows and Android in place. The old Worker keeps forwarding requests but applies `no-store` to all responses. For faster repeat opens, pause the service, open **连接设置 → 重新授权**, select the same Cloudflare account again, then choose **发布并启动** and run the connection check. Selecting a different account can create another endpoint. Only versioned scripts and styles marked by the gateway can be reused. Pages, chat data, images and credentials remain outside the Worker cache.
+
+**从 v0.2.0 升级**　覆盖安装 Windows 和 Android 后，旧 Worker 仍能转发请求，但会禁止所有响应缓存。要加速再次打开，请暂停服务，点「连接设置」→「重新授权」，核对原 Cloudflare 账号后点「发布并启动」，再检查连接。「保存并启动」只会沿用旧入口。换账号可能创建另一个入口。新版只放行带版本标识并由网关标记的脚本与样式缓存，页面、消息、图片和凭证均不进入 Worker 缓存。
+
+After a 90-second registration grace period, the PC checks its fixed URL about once a minute. Three consecutive registration or upstream failures trigger a Worker identity check and direct tunnel probe. A working tunnel can register again. A matching Worker plus persistent upstream failure and an unreachable tunnel can trigger a restart. A ten-minute cooldown limits repeated repairs. An explicit tunnel rejection in the process log can still trigger immediate recovery with backoff.
+
+注册后先给 KV 留出 90 秒传播时间，随后电脑约每分钟探测一次固定入口。连续三次收到未注册或上游不可达结果时，先核对 Worker 身份，再直查隧道。隧道正常就重新登记地址，确认上游故障且隧道也不可达时才重建。两次主动修复之间至少间隔十分钟。日志明确报告隧道失效时仍会单独触发退避重建。手机短暂断网无需等待这个周期。
+
 Source: `src/worker-template.mjs`. It expects:
 
 | Binding / 配置 | Purpose / 用途 |

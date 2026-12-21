@@ -2,9 +2,11 @@
 
 先读 `AGENTS.md`，再按本指南操作。使用当前用户的环境。源码安装命令在仓库根目录运行。普通配置通过面板、命令或私有配置项完成。
 
-## v0.2.0 默认安装方式
+## v0.3.0 默认安装方式
 
-普通用户优先从[发行页](https://github.com/SunS1eep1ng/codex-phone/releases/tag/v0.2.0)下载安装包和签名 APK，按 SHA256SUMS 核对后跟随[快速开始](../README.zh-CN.md)操作。安装包自带 Node、Wrangler、cloudflared 和面板。用户本人确认授权，按提示正常退出桌面应用并扫码。分别验证原生会话与外网访问。修复或卸载直接重新打开安装包。替换旧入口前先看[迁移指南](migration.md)。
+普通用户优先从[发行页](https://github.com/SunS1eep1ng/codex-phone/releases/tag/v0.3.0)下载安装包和签名 APK，按 SHA256SUMS 核对后跟随[快速开始](../README.zh-CN.md)操作。安装包自带 Node、Wrangler、cloudflared 和面板。用户本人确认授权，按提示正常退出桌面应用并扫码。分别验证原生会话与外网访问。修复或卸载直接重新打开安装包。替换旧入口前先看[迁移指南](migration.md)。
+
+从 v0.2.0 升级时保留状态目录，电脑和手机都覆盖安装。旧版 Cloudflare Worker 仍会禁止复用静态文件。说明[使用原账号重新发布](relay.md#cloudflare)的效果后，由用户决定是否更新云端。核对入口地址保持不变、原有手机授权可续期。
 
 安装后可用以下 PowerShell 命令做只读诊断，无需克隆仓库或安装系统 Node。
 
