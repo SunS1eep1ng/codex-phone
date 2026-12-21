@@ -2,6 +2,10 @@
 
 ## v0.2.0 prerelease / 预发行版
 
+[Release](https://github.com/SunS1eep1ng/codex-phone/releases/tag/v0.2.0) · [Windows and Android CI](https://github.com/SunS1eep1ng/codex-phone/actions/runs/50753248084) · `5067656`
+
+All three public downloads matched the local SHA-256 digests. The downloaded installer passed `--self-test` and the APK signature was verified. 从 GitHub 公开下载三份附件，哈希与本地构建一致。下载的安装程序通过隔离自检，APK 签名校验通过。
+
 | Environment / 环境 | Verified in this build / 本版实测 |
 | --- | --- |
 | Windows 11 x64 | Installer self-test under a temporary Unicode path with only system tools and PowerShell on PATH. Install, upgrade, injected activation failure, previous phone session renewal, shortcut targets and cleanup. 隔离目录安装升级、故障回退、旧手机凭证续期、菜单和登录启动入口及清理 |
@@ -10,7 +14,7 @@
 | Gateway and Agent | 127 Node tests. Packaged runtime exercised local pairing, renewal, UI load, thread read via a simulated Desktop and revocation. 模拟桌面，使用安装后的真实网关与上游界面 |
 | Cloudflare | Generated config and KV binding dry run, isolated workerd, simulated account selection, interrupted publish and retry. 离线构建、隔离运行、模拟授权与失败重试 |
 | Android | API 26 minimum, target 35. Signed public APK versionCode 7 matches the v0.1.4 signer. JVM tests cover link parsing, thread restore, QR and image storage. 新旧公开包签名一致，未在手机覆盖安装 |
-| Mobile UI | Synthetic Chromium views at 320/360/390/430 CSS pixels. WebKit recovery checks used loopback fixtures. 127 synthetic turns across three compact gallery pages used one Desktop read. 模拟窄屏、断线与长历史，未测手机实际耗时 |
+| Mobile UI | Chromium at 320/360/390/430 CSS pixels, 16 WebKit loopback recovery checks. Three compact pages for 127 synthetic turns used one Desktop read. A separate simulated second-page failure recovered to 62/62 thumbnails. 模拟窄屏、断线与长历史，第二页中断后自动加载全部 62 张测试缩略图，未测手机实际耗时 |
 
 **Still open** — Fresh physical PC timing, a new live Cloudflare account flow, actual Windows sign-in, camera pairing, phone send/approval, mobile data and live tunnel rotation. The Windows executable has no Authenticode signature. Verify SHA256SUMS before running.
 
