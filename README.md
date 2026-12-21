@@ -12,6 +12,8 @@ Pair your phone once, then open the app whenever you want to check in. **Your ph
 
 Windows 11 x64 · Android 8.0+ with a modern WebView · Self-hosted · MIT
 
+**Version note**　The [v0.1.0 prerelease](https://github.com/SunS1eep1ng/codex-phone/releases/tag/v0.1.0) uses manual pairing. QR scanning, Activity and the gallery below require a newer client. [Follow the v0.2.0 plan (Chinese)](docs/plan-v0.2.0.zh-CN.md).
+
 ## From desk to pocket and back
 
 1. **On Windows**, open **远程vibe** from Start, choose **开启服务** (Start service) and look for **可以连接了** (Ready).

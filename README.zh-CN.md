@@ -12,6 +12,8 @@
 
 Windows 11 x64 · Android 8.0+ 与较新的系统 WebView · 自行部署 · MIT 开源
 
+**版本提示**　[公开预发行版 v0.1.0](https://github.com/SunS1eep1ng/codex-phone/releases/tag/v0.1.0) 支持手动配对。下文的扫码、活动和图库功能需要新版客户端。[查看 v0.2.0 计划与进展](docs/plan-v0.2.0.zh-CN.md)。
+
 ## 从桌前出发，在手机上继续
 
 1. **电脑上**，从开始菜单打开 **远程vibe**。点 **开启服务**，等面板显示 **可以连接了**。
