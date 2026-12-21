@@ -18,9 +18,9 @@ Source: `src/worker-template.mjs`. It expects:
 
 部署命令会创建私有 Wrangler 配置、Worker 与 KV。账号、资源 ID 和密钥不写入仓库模板。使用自己的账号，多账号需明确选择；需要 Wrangler 登录、脚本发布与 KV 权限。workers.dev 入口无需购买域名。
 
-The managed provider downloads the checksum-pinned Windows x64 cloudflared binary. It starts an owned Quick Tunnel to the authenticated loopback gateway. Registration is sent only when the origin changes, avoiding continuous KV writes. It restarts its child after exit, reads live logs with Node's normal shared-file behavior, and retries registration after errors. KV propagation/cache can delay recovery by about a minute. The cloudflared process can use the optional process-local proxy; no system changes are made.
+Windows Setup includes the checksum-pinned x64 cloudflared binary. A source build downloads it on first use. The panel uses a separate Wrangler profile for browser device authorization and account selection. The companion opens a Quick Tunnel to the authenticated loopback gateway. It registers address changes, restarts the tunnel process after exit and retries registration after errors. KV propagation can delay recovery by about a minute. The optional proxy is local to the companion.
 
-提供者下载并验证固定 cloudflared，创建只转发到认证网关的 Quick Tunnel。仅地址改变时写 KV，不持续消耗写入额度；子进程退出会恢复，注册失败会重试，活动日志通过允许共享的方式读取。KV 缓存／传播可能使恢复延迟约一分钟。代理只影响相关进程。
+Windows 安装包已包含校验过的 cloudflared，源码安装首次使用时下载。面板使用独立的 Wrangler 配置完成浏览器短码授权和账号选择。服务创建转发到本机认证网关的 Quick Tunnel，在地址变更时写入 KV。隧道进程意外退出会重启，注册失败会重试。KV 缓存和传播可能使恢复延迟约一分钟。代理只影响相关进程。
 
 Worker routes:
 

@@ -1,6 +1,20 @@
 # AI agent 部署指南
 
-先读 `AGENTS.md`，再按本指南操作。所有命令在仓库根目录运行，使用当前用户的环境，不复用维护者的安装数据。普通配置通过命令或私有配置项完成，不临时修改源码。
+先读 `AGENTS.md`，再按本指南操作。使用当前用户的环境。源码安装命令在仓库根目录运行。普通配置通过面板、命令或私有配置项完成。
+
+## v0.2.0 默认安装方式
+
+普通用户优先从[发行页](https://github.com/SunS1eep1ng/codex-phone/releases/tag/v0.2.0)下载安装包和签名 APK，按 SHA256SUMS 核对后跟随[快速开始](../README.zh-CN.md)操作。安装包自带 Node、Wrangler、cloudflared 和面板。用户本人确认授权，按提示正常退出桌面应用并扫码。分别验证原生会话与外网访问。修复或卸载直接重新打开安装包。替换旧入口前先看[迁移指南](migration.md)。
+
+安装后可用以下 PowerShell 命令做只读诊断，无需克隆仓库或安装系统 Node。
+
+```powershell
+$state = Join-Path $env:LOCALAPPDATA 'codex-phone'
+$root = (Get-Content -LiteralPath (Join-Path $state 'install\active.json') -Raw -Encoding UTF8 | ConvertFrom-Json).root
+& (Join-Path $root 'runtime\node.exe') (Join-Path $root 'scripts\manage.mjs') --state $state doctor --json
+```
+
+以下步骤仅供源码安装和开发使用。
 
 ## 1. 检查现状
 

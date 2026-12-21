@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0 — Install, pair and reconnect / 安装、配对与重连
+
+- Standalone Windows x64 Setup bundles Node, Wrangler, cloudflared and the panel. Choose Cloudflare or your own HTTPS gateway, enable tray startup and revoke phones in the UI. Updates preserve grants and attempt rollback on failure.
+- Android restores the last valid conversation, probes after short app switches and resumes compact image scans. The gallery defers disruptive page reloads while open.
+- Windows 新增独立安装包、可视化中继授权与发布、代理、登录启动和单台手机撤销。升级保留原授权，激活失败时尝试回退。
+- Android 重开回到最后一条有效会话，短暂切后台先检查连接，图库分批获取图片索引，断线恢复时保留当前浏览位置。
+- [Migration / 迁移](docs/migration.md) · [Tested configurations / 实测范围](docs/compatibility.md)
+
 ## 0.1.4 — Android gallery preview / 安卓会话图库预览
 
 - Browse uploaded references and generated pictures across history pages, retry individual transfers and reuse encrypted originals after reopening the app. The Windows gateway streams verified user uploads up to 16 MiB each, including older turns.

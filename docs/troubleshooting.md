@@ -1,5 +1,17 @@
 # Troubleshooting
 
+For the standalone installer, open **远程vibe → 重新检查**. The three rows show Desktop access, public relay and saved phone grants. The panel can take a moment to learn a newly published address.
+
+| Symptom | Next step |
+| --- | --- |
+| The Cloudflare tab closed or the code expired | Use the authorization button again and confirm the new code. After signing in, select the account and deploy. A saved namespace is reused after a failed publish. |
+| No workers.dev subdomain | Set up a free workers.dev subdomain in Workers & Pages, then retry with the same account. |
+| Relay offline while Desktop works | Check the endpoint on mobile data. Pause, open **连接设置** and check the optional app proxy. For custom HTTPS, verify the panel's current gateway port and WebSocket forwarding. |
+| Phone browser works but APK fails | Include the installed Android app in any per-app VPN rules. Test again without consuming a pairing code. |
+| Login startup shows a paused service | Choose **开启服务** once. A deliberate pause survives Windows sign-in. |
+
+The [deployment guide](agent-setup.md) shows how to use the bundled runtime for diagnostics. The commands below are for source installations.
+
 Run `node scripts/manage.mjs status --json`, then `doctor --json`. Inspect private `service.log` only locally. Do not post raw logs, pairing pages/configuration, tokens, project paths or conversation contents.
 
 After an upgrade always use the stable `scripts/Manage.ps1` / `scripts/manage.mjs` entry: an old retained `dist/cli.mjs` is the rollback copy, not necessarily the active generation. Candidate preparation failure leaves the old service untouched; activation failure reports whether rollback really succeeded. `installation_rollback_failed` requires diagnosis and must not be described as recovered.

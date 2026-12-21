@@ -1,5 +1,23 @@
 # Compatibility and acceptance / 兼容与验收
 
+## v0.2.0 prerelease / 预发行版
+
+| Environment / 环境 | Verified in this build / 本版实测 |
+| --- | --- |
+| Windows 11 x64 | Installer self-test under a temporary Unicode path with only system tools and PowerShell on PATH. Install, upgrade, injected activation failure, previous phone session renewal, shortcut targets and cleanup. 隔离目录安装升级、故障回退、旧手机凭证续期、菜单和登录启动入口及清理 |
+| Desktop 26.1215.5372.0 | Opt-in native list and same-thread history read. 官方应用只读检查通过 |
+| Windows UI | 50 WPF assertions with simulated status, account selection, provider forms and revocation. Android JVM decoder read the WPF-rendered QR. 模拟状态面板与二维码跨端解码 |
+| Gateway and Agent | 127 Node tests. Packaged runtime exercised local pairing, renewal, UI load, thread read via a simulated Desktop and revocation. 模拟桌面，使用安装后的真实网关与上游界面 |
+| Cloudflare | Generated config and KV binding dry run, isolated workerd, simulated account selection, interrupted publish and retry. 离线构建、隔离运行、模拟授权与失败重试 |
+| Android | API 26 minimum, target 35. Signed public APK versionCode 7 matches the v0.1.4 signer. JVM tests cover link parsing, thread restore, QR and image storage. 新旧公开包签名一致，未在手机覆盖安装 |
+| Mobile UI | Synthetic Chromium views at 320/360/390/430 CSS pixels. WebKit recovery checks used loopback fixtures. 127 synthetic turns across three compact gallery pages used one Desktop read. 模拟窄屏、断线与长历史，未测手机实际耗时 |
+
+**Still open** — Fresh physical PC timing, a new live Cloudflare account flow, actual Windows sign-in, camera pairing, phone send/approval, mobile data and live tunnel rotation. The Windows executable has no Authenticode signature. Verify SHA256SUMS before running.
+
+**待实机验收** — 全新电脑首连耗时、真实 Cloudflare 授权发布、Windows 实际重新登录、手机相机扫码、发消息、审批、切换移动数据和真实隧道轮换。Windows 安装包没有 Authenticode 签名，运行前请核对 SHA256SUMS。
+
+## Previous versions / 旧版本
+
 **0.1.3 preview.** Verified the Activity UI with synthetic threads at 320, 360, 390 and 430 CSS pixels, including dark mode, filtering, pagination, draft protection and same-device navigation. The Android WebView commands were tested in isolated Chromium with the legacy and compact gateway responses. A physical phone test is still required.
 
 **0.1.3 预览版。** 活动视图在 320、360、390 和 430 像素宽度下通过模拟会话测试，覆盖暗色模式、筛选、分页、草稿保护和同设备跳转。在隔离 Chromium 中验证了旧网关和精简接口两种模式。真机操作仍待验收。

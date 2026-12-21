@@ -2,7 +2,7 @@
 
 ### 电脑里的 Codex，装进口袋。
 
-[English](README.md) · [下载 APK](https://github.com/SunS1eep1ng/codex-phone/releases) · [AI 部署指南](docs/agent-setup.zh-CN.md) · [排错](docs/troubleshooting.zh-CN.md)
+[English](README.md) · [Windows 安装包](https://github.com/SunS1eep1ng/codex-phone/releases/download/v0.2.0/RemoteVibe-v0.2.0-Setup.exe) · [Android APK](https://github.com/SunS1eep1ng/codex-phone/releases/download/v0.2.0/codex-phone-v0.2.0.apk) · [AI 部署指南](docs/agent-setup.zh-CN.md) · [排错](docs/troubleshooting.zh-CN.md)
 
 **电脑上开个头，手机上接着聊，回到桌前继续同一条会话。**
 
@@ -12,7 +12,18 @@
 
 Windows 11 x64 · Android 8.0+ 与较新的系统 WebView · 自行部署 · MIT 开源
 
-**版本提示**　[公开预发行版 v0.1.0](https://github.com/SunS1eep1ng/codex-phone/releases/tag/v0.1.0) 支持手动配对。下文的扫码、活动和图库功能需要新版客户端。[查看 v0.2.0 计划与进展](docs/plan-v0.2.0.zh-CN.md)。
+## 第一次用，下载两个文件
+
+[v0.2.0 预发行版与 SHA-256](https://github.com/SunS1eep1ng/codex-phone/releases/tag/v0.2.0) 已包含 Windows 运行环境、隧道工具和签名 APK。电脑先装好并登录官方 Codex。手机准备好较新的系统 WebView。
+
+1. **电脑双击安装包**，选择「安装并打开」→「设置连接」。无需另装 Node、Git 或 Android SDK。
+2. **选外网入口**。使用 Cloudflare 时点「授权 Cloudflare」，在浏览器确认短码与权限，回面板核对账号，点「发布并启动」。向导在你的账号内创建 Worker 和 KV，使用免费额度。已有代理服务器可选「已有 HTTPS 中继」，按[中转指南](docs/relay.md)配置转发。
+3. **等到「可以连接了」**。若提示重开 Codex，先保存工作，再从托盘正常退出一次。服务会自动重开。电脑点击「配对手机」，手机安装 APK 后点「扫码连接」，确认地址。
+4. **试一条已有会话**。在「活动」里找到电脑刚才的任务，发一句话，回电脑检查同一条回复。再切到移动数据，重新打开手机应用。
+
+以后从开始菜单打开「远程vibe」。勾选「登录 Windows 时启动」可让面板随用户登录进入托盘。手动暂停后会保留暂停状态。「我的手机」可以单独解除授权。更新或卸载时先从托盘退出面板，再打开安装包。卸载本机会移除本机授权，云端资源保留。
+
+从旧原型迁移的用户请先看[并行验证和回退](docs/migration.md)。[实测范围](docs/compatibility.md) · [版本计划](docs/plan-v0.2.0.zh-CN.md)
 
 ## 从桌前出发，在手机上继续
 
@@ -50,7 +61,7 @@ Windows 面板分别显示桌面会话是否可读、外网入口是否连通、
 
 使用时让电脑保持开机、联网，并运行接入服务。Codex 在这台电脑上完成实际工作。
 
-## 开始连接
+## 从源码安装（可选）
 
 ### 让 AI agent 帮你部署
 
@@ -108,7 +119,7 @@ node scripts/manage.mjs pair --open
 
 配对完成，这部手机就是你随身的 Codex 会话入口。
 
-**当前 main 的扫码功能需要新版 APK**。v0.1.0 可手动输入地址和配对码。首次连接后，窄屏会展开电脑会话列表，选中项目下的对话即可继续。再次打开时优先回到上次会话。右上角的 **•••** 可以查看入口、重连或解绑。回复中的代码支持一键复制，超宽表格和代码块可以单独左右滑动。
+首次连接后，窄屏会展开电脑会话列表。选中项目下的对话即可继续。再次打开时优先回到上次会话。右上角的 **•••** 可以查看入口、重连或解绑。回复中的代码支持一键复制，超宽表格和代码块可以单独左右滑动。
 
 使用按应用分流的 VPN 时，请把新安装的「远程vibe」加入代理列表。确认页的「仅检测连接」会核对电脑身份，保留配对码供稍后使用。
 
@@ -131,7 +142,7 @@ node scripts/manage.mjs pair --open
 
 **升级或卸载前**，请在托盘右键选择 **退出面板**。升级时更新仓库，运行 `scripts/Update.ps1`，再执行 `doctor`。安装器先在独立目录准备依赖、构建和测试，再切换版本。激活失败时回退旧版本，保留设备身份与手机授权。
 
-需要进程级网络代理时，使用 `setup --proxy http://YOUR_PROXY:PORT`，再通过 `stop` 和 `start --supervise` 加载设置。命令的结构化结果包含 `status`、`code` 和相关 `next` 操作，详见[部署指南](docs/agent-setup.zh-CN.md)。
+需要进程级网络代理时，先 `stop`，再使用 `setup --proxy http://YOUR_PROXY:PORT` 和 `start --supervise`。也可在面板暂停后打开「连接设置」修改代理。命令的结构化结果包含 `status`、`code` 和相关 `next` 操作，详见[部署指南](docs/agent-setup.zh-CN.md)。
 
 ## 工作原理
 

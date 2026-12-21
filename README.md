@@ -2,7 +2,7 @@
 
 ### Your Codex sessions. Now in your pocket.
 
-[简体中文](README.zh-CN.md) · [Download APK](https://github.com/SunS1eep1ng/codex-phone/releases) · [Agent setup](docs/agent-setup.md) · [Troubleshooting](docs/troubleshooting.md)
+[简体中文](README.zh-CN.md) · [Windows installer](https://github.com/SunS1eep1ng/codex-phone/releases/download/v0.2.0/RemoteVibe-v0.2.0-Setup.exe) · [Android APK](https://github.com/SunS1eep1ng/codex-phone/releases/download/v0.2.0/codex-phone-v0.2.0.apk) · [Agent setup](docs/agent-setup.md) · [Troubleshooting](docs/troubleshooting.md)
 
 **Start at your desk. Continue on your phone. Pick up the same conversation when you return.**
 
@@ -12,7 +12,18 @@ Pair your phone once, then open the app whenever you want to check in. **Your ph
 
 Windows 11 x64 · Android 8.0+ with a modern WebView · Self-hosted · MIT
 
-**Version note**　The [v0.1.0 prerelease](https://github.com/SunS1eep1ng/codex-phone/releases/tag/v0.1.0) uses manual pairing. QR scanning, Activity and the gallery below require a newer client. [Follow the v0.2.0 plan (Chinese)](docs/plan-v0.2.0.zh-CN.md).
+## Start with two downloads
+
+The [v0.2.0 prerelease and checksums](https://github.com/SunS1eep1ng/codex-phone/releases/tag/v0.2.0) include a standalone Windows installer and a signed Android APK. Sign in to official Codex Desktop first. The Windows panel currently uses Chinese labels.
+
+1. **Double-click the installer.** Choose **安装并打开** (Install and open) → **设置连接** (Set up connection). Node, Git and Android build tools are unnecessary on the end user's PC.
+2. **Choose a relay.** Select **授权 Cloudflare** (Authorize), approve Wrangler's device code in your browser, check the account, then select **发布并启动** (Deploy and start). This creates a Worker and KV namespace under your own account and can use the free tier. Alternatively, choose **已有 HTTPS 中继** and [configure your existing reverse proxy](docs/relay.md).
+3. **Wait for 可以连接了** (Ready). If asked, save your work and exit Codex normally from its tray icon once. The companion will reopen it. Choose **配对手机** on the PC and **Scan QR code** in the Android app. Confirm the address.
+4. **Open Activity**, choose a recent Desktop conversation and send a follow-up. Check the reply in the same thread on the PC. Reopen the app on mobile data.
+
+Find **远程vibe** in Start. Enable **登录 Windows 时启动** to launch in the tray at sign-in. Paused access stays paused. **我的手机** lets you revoke individual phones. To update or remove the installation, exit the panel from its tray menu and reopen Setup. Removal clears local grants and leaves cloud resources in your account.
+
+[Migration and rollback](docs/migration.md) · [Tested configurations](docs/compatibility.md) · [v0.2.0 plan (Chinese)](docs/plan-v0.2.0.zh-CN.md)
 
 ## From desk to pocket and back
 
@@ -50,7 +61,7 @@ For example: ask Codex to investigate a bug on your computer, check its findings
 
 Keep your computer powered on, online, and running the companion. It remains the place where Codex executes your tasks.
 
-## Get connected
+## Optional source install
 
 ### Let your AI agent handle setup
 
@@ -108,7 +119,7 @@ node scripts/manage.mjs pair --open
 
 Your phone is now your pocket entry to the conversations on that computer.
 
-**Scanning on main requires the new Android build.** With v0.1.0, enter the address and code manually. The new phone layout opens your desktop conversation list on first connection, then returns to the last thread. Tap **•••** to see the gateway, reconnect or unpair. Copy code directly from a reply and swipe across long lines or wide tables without shifting the conversation.
+The phone opens your desktop conversation list on first connection, then returns to the last thread. Tap **•••** to see the gateway, reconnect or unpair. Copy code directly from a reply and swipe across long lines or wide tables without shifting the conversation.
 
 If your VPN routes selected apps, add 远程vibe to its list. **Test connection without pairing** checks the gateway identity and leaves the one-time code unused.
 
@@ -131,7 +142,7 @@ After a connection interruption, the recovery flow reads the latest conversation
 
 **Before upgrading or uninstalling**, select **退出面板** in the tray menu. To upgrade, update the bootstrap checkout, run `scripts/Update.ps1`, then run `doctor`. The installer prepares dependencies, builds and tests the candidate in a separate generation before switching. Failed activation rolls back to the previous generation and retains device identity and paired phones.
 
-For a process-local network proxy, use `setup --proxy http://YOUR_PROXY:PORT`, then `stop` and `start --supervise` to load the setting. Structured command results include `status`, `code` and relevant `next` actions; see the [deployment guide](docs/agent-setup.md).
+For a process-local network proxy, pause the service and open **连接设置** or run `stop`, `setup --proxy http://YOUR_PROXY:PORT` and `start --supervise` in order. Structured command results include `status`, `code` and relevant `next` actions. See the [deployment guide](docs/agent-setup.md).
 
 ## Under the hood
 

@@ -1,6 +1,20 @@
 # AI agent deployment runbook
 
-Read `AGENTS.md`, then this file. Work with the user's actual environment, not a maintainer installation. All commands run from the checkout root. Do not ask users to edit source code for ordinary configuration.
+Read `AGENTS.md`, then this file. Use the user's own installation. Source commands run from the checkout root. Keep deployment-specific choices in settings.
+
+## Default path for v0.2.0
+
+Use the [installer and signed APK](https://github.com/SunS1eep1ng/codex-phone/releases/tag/v0.2.0) for an ordinary PC. Verify both downloads against SHA256SUMS. Setup includes Node, Wrangler, cloudflared and the Windows panel. Follow the four steps in [Quick start](../README.md#start-with-two-downloads). A person approves the account, normally exits Desktop if prompted and pairs the phone. Check the native thread and external connection separately. Use the original Windows installer for repair and removal. Check [migration](migration.md) before replacing any previous route.
+
+For diagnostics without a checkout or system Node, run the following in PowerShell after setup.
+
+```powershell
+$state = Join-Path $env:LOCALAPPDATA 'codex-phone'
+$root = (Get-Content -LiteralPath (Join-Path $state 'install\active.json') -Raw -Encoding UTF8 | ConvertFrom-Json).root
+& (Join-Path $root 'runtime\node.exe') (Join-Path $root 'scripts\manage.mjs') --state $state doctor --json
+```
+
+The remaining instructions are for building and managing a source installation.
 
 ## 1. Preflight
 

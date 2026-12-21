@@ -1,11 +1,11 @@
 # Release procedure / 发布流程
 
-1. Use a clean Windows checkout. Run `npm ci`, `npm run build`, `npm run test:panel`, `npm test` and `npm run audit:publish`. Panel tests use synthetic state and render previews under `build/`. The Windows archive includes `build/RemoteVibe.exe` and excludes the previews, compiler helpers and test fixtures.
+1. Use a clean Windows checkout. Run `npm ci`, `npm run build`, `npm run test:panel`, `npm test`, `npm run audit:publish` and `npm run build:setup`. The installer runs an isolated `--self-test`. Run `npm run build:android -- --panel-qr` with a configured Android SDK to decode the synthetic WPF pairing preview on the JVM.
 2. Verify source/asset hashes in upstream.lock.json, upstream MIT notice, dependency lock and selected public-file manifest. Never commit official extracted code, credentials, logs or account-specific cloud configuration.
 3. Build unsigned APK in CI and locally. Locally sign using `android/README.md` and a separate project key outside Git/CI. Verify signature, package name, blank gateway and SHA-256. Inspect release archives separately from Git source.
 4. Run explicit native acceptance and record exact tested versions in compatibility.md. Label phone/provider cases not actually exercised. Never carry prototype evidence into a new version as if re-tested.
 5. Commit only whitelisted files. Create/push the intended public repository after the privacy/license checks. CI needs no cloud credentials and publishes no signed release automatically.
-6. Create tag/release `v<VERSION>` as a **prerelease**, attach signed `codex-phone-v<VERSION>.apk`, SHA-256 and a source/distribution archive if provided. Describe actual validation and untested boundaries. Signing keys/passwords remain local.
+6. Create tag/release `v<VERSION>` as a **prerelease** at the tested commit. Attach signed `codex-phone-v<VERSION>.apk`, `RemoteVibe-v<VERSION>-Setup.exe` and `SHA256SUMS`. Describe actual validation and untested boundaries. Download all three and compare SHA-256 to local builds. Run the downloaded Setup with `--self-test` and verify the downloaded APK certificate. Signing keys and passwords remain local.
 
 Use GitHub's public repository and release settings intentionally. If adding paid resources, new account authorizations or destructive cloud deletion, get explicit user action first. An automated approval rejection must be reported accurately rather than bypassed.
 

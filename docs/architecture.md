@@ -14,6 +14,10 @@
 
 ## State / 私有状态
 
+Windows Setup stages a verified Node runtime, panel, Worker toolchain, cloudflared and selected runtime dependencies in an owned generation. The startup shortcut is opt-in and follows the selected generation. The panel reads the manual stop marker before starting remote access at sign-in.
+
+Windows 安装包会在独立版本目录准备运行环境、面板、中继组件和必要依赖。登录启动入口由用户选择开启，并在升级时更新。面板在登录时先检查手动暂停记录。
+
 Default `%LOCALAPPDATA%\codex-phone`, overridable with `CODEX_PHONE_STATE`/`--state`. Restrictive ACL permits current user and SYSTEM on Windows. Identity, secrets, phone credential/session hashes, generated Wrangler config, ports, process lease and logs live here. Upstream's `CODEX_HOME` is redirected into its own private subdirectory, so it does not use/mutate the user's official Codex configuration. Runtime writes are atomic and auth writes are serialized.
 
 默认私有目录包含身份、密钥、手机授权哈希、Wrangler 配置、端口、运行租约与日志，Windows ACL 限制当前用户和 SYSTEM。上游的 CODEX_HOME 指向该安装自己的子目录，不使用官方 Codex 配置。配置原子写入，认证状态串行保存。

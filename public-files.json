@@ -32,6 +32,7 @@
     "docs/agent-setup.zh-CN.md",
     "docs/architecture.md",
     "docs/compatibility.md",
+    "docs/migration.md",
     "docs/plan-v0.2.0.zh-CN.md",
     "docs/relay.md",
     "docs/releasing.md",
