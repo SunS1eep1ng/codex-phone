@@ -18,7 +18,22 @@ const driver = new NativeDriver({ port, verify: verifyDesktopPort });
 try {
   const health = await driver.health();
   let historyRead = false;
+  let pendingRead = false;
   if (health.ok) {
+    const pending = await driver.rpc(
+      "codex-web/local/server-requests/pending",
+      null,
+    );
+    pendingRead =
+      Array.isArray(pending) &&
+      pending.every(
+        (row) =>
+          Number.isSafeInteger(row.id) &&
+          typeof row.method === "string" &&
+          typeof row.conversationId === "string" &&
+          typeof row.receivedAtIso === "string",
+      );
+    if (!pendingRead) throw Error("NATIVE_PENDING_INVALID");
     const list = await driver.rpc("thread/list", {
       limit: 1,
       archived: false,
@@ -39,6 +54,7 @@ try {
       desktopPathVersion: /OpenAI\.Codex_([^_]+)/.exec(processInfo.path)?.[1],
       ...health,
       historyRead,
+      pendingRead,
     }),
   );
   if (!health.ok) process.exitCode = 1;

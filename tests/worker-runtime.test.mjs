@@ -47,17 +47,22 @@ test("real Workers runtime preserves authenticated WSS upgrades and KV registrat
     ).status,
     401,
   );
-  const response = await mf.dispatchFetch("https://worker.test/codex-api/ws", {
-    headers: { Upgrade: "websocket", Cookie: "bridge_phone_session=synthetic" },
-  });
-  assert.equal(response.status, 101);
-  const ws = response.webSocket;
-  assert(ws);
-  ws.accept();
-  const message = new Promise((r) =>
-    ws.addEventListener("message", (e) => r(e.data), { once: true }),
-  );
-  ws.send("approval-event");
-  assert.equal(await message, "approval-event");
-  ws.close(1000);
+  for (const path of ["/codex-api/ws", "/phone-api/live?deviceId=test-pc"]) {
+    const response = await mf.dispatchFetch("https://worker.test" + path, {
+      headers: {
+        Upgrade: "websocket",
+        Cookie: "bridge_phone_session=synthetic",
+      },
+    });
+    assert.equal(response.status, 101);
+    const ws = response.webSocket;
+    assert(ws);
+    ws.accept();
+    const message = new Promise((r) =>
+      ws.addEventListener("message", (e) => r(e.data), { once: true }),
+    );
+    ws.send("approval-event");
+    assert.equal(await message, "approval-event");
+    ws.close(1000);
+  }
 });

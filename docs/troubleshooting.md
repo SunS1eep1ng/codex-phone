@@ -9,6 +9,9 @@ For the standalone installer, open **远程vibe → 重新检查**. The three ro
 | Relay offline while Desktop works | Check the endpoint on mobile data. Pause, open **连接设置** and check the optional app proxy. For custom HTTPS, verify the panel's current gateway port and WebSocket forwarding. |
 | Phone browser works but APK fails | Include the installed Android app in any per-app VPN rules. Test again without consuming a pairing code. |
 | No alert while locked | Activity checks other conversations while the app is visible. Check the bell setting. A completed status requires a native completion signal. |
+| Missing question card | Upgrade the gateway and APK to v0.3.1 or newer. Refresh Activity → Inbox. Cards require native structured requests. Reply to plain text in chat. Older Desktop versions may support only synchronous questions. |
+| Inbox updates only on refresh | Forward the WebSocket upgrade, cookie and query for `/phone-api/live?deviceId=…`. Returning to the foreground reconnects and fetches open requests. |
+| No confirmation after sending | Inspect the original conversation first. Only if the request is still open, choose “I checked, enable submission” and submit again. Drafts live in the current page and clear on reload or app exit. |
 | Slow repeat opens after upgrading | Update both packages. A v0.2.0 Worker needs a [same-account redeploy](relay.md#cloudflare) to permit script and style caching. |
 | `desktop_not_registered` | The fixed address has no route to the PC yet. Keep the service open, allow KV to update, then check tunnel registration. |
 | `desktop_unreachable` | Check the PC gateway and tunnel. Managed Cloudflare checks for persistent failures. Existing pairing can be retained. |

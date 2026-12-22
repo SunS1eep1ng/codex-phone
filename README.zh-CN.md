@@ -2,7 +2,7 @@
 
 ### 电脑里的 Codex，装进口袋。
 
-[English](README.md) · [Windows 安装包](https://github.com/SunS1eep1ng/codex-phone/releases/download/v0.3.0/RemoteVibe-v0.3.0-Setup.exe) · [Android APK](https://github.com/SunS1eep1ng/codex-phone/releases/download/v0.3.0/codex-phone-v0.3.0.apk) · [AI 部署指南](docs/agent-setup.zh-CN.md) · [排错](docs/troubleshooting.zh-CN.md)
+[English](README.md) · [Windows 安装包](https://github.com/SunS1eep1ng/codex-phone/releases/download/v0.3.1/RemoteVibe-v0.3.1-Setup.exe) · [Android APK](https://github.com/SunS1eep1ng/codex-phone/releases/download/v0.3.1/codex-phone-v0.3.1.apk) · [AI 部署指南](docs/agent-setup.zh-CN.md) · [排错](docs/troubleshooting.zh-CN.md)
 
 **电脑上开个头，手机上接着聊，回到桌前继续同一条会话。**
 
@@ -10,20 +10,22 @@
 
 首次配对后，点开手机应用就能继续。**手机无需登录 ChatGPT。**
 
-打开 **活动**，一眼看出哪个任务等你审批、哪个还在跑。看代码时，另一条会话完成了，点一下顶部提醒就能回到那条会话。遇到太长的代码或文件变更，点 **折行** 就能在窄屏读完。
+**Codex 在另一条会话里问你问题？** 点顶部的「等你回答」，选一个方案、补充细节，点「提交回答」。电脑会收到这份回答，你手头的聊天草稿也还在。已经在电脑上答过的题，会从手机移除。
+
+**活动 → 待办** 集中显示各会话的问题和审批。点开命令或文件请求查看详情，逐项决定。回到聊天，输入框上方会显示 Codex 正在读取文件、修改代码还是生成回复。
 
 <p align="center">
-  <img src="docs/screens/activity.png" width="42%" alt="活动中心按待处理、出错、进行中和已完成分组">
-  <img src="docs/screens/alert.png" width="42%" alt="在当前会话内收到另一个任务完成的提醒">
+  <img src="docs/screens/live.png" width="42%" alt="一边看文件读取进度，一边收到另一个会话的提问">
+  <img src="docs/screens/questions.png" width="42%" alt="在同一张题卡中选择方案和输入补充要求">
 </p>
 
-*v0.3.0 窄屏浏览器截图，使用模拟会话。应用在前台时检查新状态，点活动页的铃铛可关闭提醒。*
+*v0.3.1 窄屏浏览器截图，使用模拟会话。提醒在应用前台生效，活动页的铃铛可关闭跨会话提醒。*
 
 Windows 11 x64 · Android 8.0+ 与较新的系统 WebView · 自行部署 · MIT 开源
 
 ## 第一次用，下载两个文件
 
-[v0.3.0 预发行版与 SHA-256](https://github.com/SunS1eep1ng/codex-phone/releases/tag/v0.3.0) 已包含 Windows 运行环境、隧道工具和签名 APK。电脑先装好并登录官方 Codex。手机准备好较新的系统 WebView。
+[v0.3.1 预发行版与 SHA-256](https://github.com/SunS1eep1ng/codex-phone/releases/tag/v0.3.1) 已包含 Windows 运行环境、隧道工具和签名 APK。电脑先装好并登录官方 Codex。手机准备好较新的系统 WebView。
 
 1. **电脑双击安装包**，选择「安装并打开」→「设置连接」。无需另装 Node、Git 或 Android SDK。
 2. **选外网入口**。使用 Cloudflare 时点「授权 Cloudflare」，在浏览器确认短码与权限，回面板核对账号，点「发布并启动」。向导在你的账号内创建 Worker 和 KV，使用免费额度。已有代理服务器可选「已有 HTTPS 中继」，按[中转指南](docs/relay.md)配置转发。
@@ -33,6 +35,8 @@ Windows 11 x64 · Android 8.0+ 与较新的系统 WebView · 自行部署 · MIT
 以后从开始菜单打开「远程vibe」。勾选「登录 Windows 时启动」可让面板随用户登录进入托盘。手动暂停后会保留暂停状态。「我的手机」可以单独解除授权。更新或卸载时先从托盘退出面板，再打开安装包。卸载本机会移除本机授权，云端资源保留。
 
 从旧原型迁移的用户请先看[并行验证和回退](docs/migration.md)。[实测范围](docs/compatibility.md) · [版本计划](docs/plan-v0.3.0.zh-CN.md)
+
+**从 v0.3.0 升级**　从托盘退出面板，运行新版安装包并选「更新或修复」，手机覆盖安装新版 APK。沿用原来的公开版配对。使用项目自带的 v0.3.0 Worker 可以直接沿用。自建中继请确认支持 `/phone-api/live` 的 WebSocket 转发。
 
 **从 v0.2.0 升级**　电脑从托盘退出面板后运行新版安装包，手机直接覆盖安装 APK，保留原配对。两端一起升级才能用到完整的新界面。旧版 Cloudflare Worker 会禁止缓存，若要复用界面脚本和样式，请在电脑暂停服务，依次点「连接设置」和「重新授权」，选回原账号后点「发布并启动」。[详细步骤](docs/relay.md#cloudflare)
 

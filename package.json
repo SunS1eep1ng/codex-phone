@@ -1,6 +1,6 @@
 {
   "name": "codex-phone",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Self-hosted Android access to existing native Codex Desktop conversations",
   "private": true,
   "type": "module",

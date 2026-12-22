@@ -51,6 +51,9 @@
     partial = false,
     blocked = false,
     request,
+    liveTimer,
+    liveConnected = false,
+    refreshAgain = false,
     poll,
     toast,
     dismissTimer,
@@ -210,7 +213,11 @@
     toast = null;
   }
   function reset() {
+    liveConnected = false;
     clearTimeout(poll);
+    clearTimeout(liveTimer);
+    liveTimer = null;
+    refreshAgain = false;
     request?.abort();
     request = null;
     dismiss();
@@ -241,11 +248,20 @@
     return all;
   }
   function badge() {
+    const inbox = window.codexPhoneInbox;
+    const count = inbox?.count() || 0;
+    if (ui?.inbox) {
+      const label = t("待办", "Inbox") + (count ? " " + count : "");
+      ui.inbox.textContent = label;
+      ui.inbox.setAttribute("aria-label", label);
+      ui.inbox.classList.toggle("cp-act-waiting", count > 0);
+    }
     const attention =
       reminders &&
-      [...projection().values()].some(
-        (row) => row.unread || ["waiting", "failed"].includes(group(row)),
-      );
+      (count > 0 ||
+        [...projection().values()].some(
+          (row) => row.unread || ["waiting", "failed"].includes(group(row)),
+        ));
     for (const node of document.querySelectorAll(".cp-act-trigger")) {
       node.classList.toggle("cp-act-attention", attention);
       node.setAttribute(
@@ -272,6 +288,8 @@
     const priority = ["approval", "response", "failed", "completed", "unread"];
     const changes = [...projection().values()]
       .filter((row) => {
+        // The inbox already surfaces these, including the active conversation.
+        if (window.codexPhoneInbox && group(row) === "waiting") return false;
         if (!priority.includes(row.state) || row.id === current.thread)
           return false;
         const last = previous.get(row.id);
@@ -366,7 +384,8 @@
           return schedule();
         void refresh();
       },
-      delay ?? (ui || busy ? 20000 : 45000),
+      // With a live socket this is just a safety check for missed events.
+      delay ?? (liveConnected ? 120000 : ui || busy ? 20000 : 45000),
     );
   }
   function syncRoute() {
@@ -386,6 +405,26 @@
       ? t("正在更新…", "Refreshing…")
       : t("正在读取电脑会话…", "Loading conversations…");
     if (!updated) render();
+  }
+  // Coalesce bursts, with one trailing read when a change races a snapshot.
+  function refreshSoon() {
+    if (
+      liveTimer ||
+      !narrow.matches ||
+      document.hidden ||
+      !device ||
+      blocked ||
+      (!ui && !reminders) ||
+      navigator.onLine === false
+    )
+      return;
+    clearTimeout(poll);
+    liveTimer = setTimeout(() => {
+      liveTimer = null;
+      if (device !== route().device) return syncRoute();
+      if (request) refreshAgain = true;
+      else void refresh();
+    }, 300);
   }
   async function refresh(more = false) {
     if (
@@ -435,6 +474,7 @@
         }
         duration = performance.now() - started;
         updated = Date.now();
+        window.codexPhoneInbox?.activityUpdated();
         if (!partial) remind(previous, since);
         badge();
       }
@@ -479,7 +519,10 @@
           ui.refresh.disabled = ui.more.disabled = false;
           ui.refresh.classList.remove("busy");
         }
-        schedule();
+        if (refreshAgain) {
+          refreshAgain = false;
+          refreshSoon();
+        } else schedule();
       }
     }
   }
@@ -538,15 +581,9 @@
     const d = new Date(ms);
     return d.getMonth() + 1 + "/" + d.getDate();
   }
-  function choose(id) {
-    const current = route();
-    if (!ui || !device || device !== current.device || !validId(id)) return;
-    if (current.thread === id) {
-      close();
-      return;
-    }
+  function hasComposerDraft() {
     const composer = document.querySelector(".thread-composer");
-    if (
+    return !!(
       composer?.querySelector(
         ".thread-composer-attachment,.thread-composer-file-chip,.thread-composer-folder-chip,.thread-composer-skill-chip",
       ) ||
@@ -557,24 +594,36 @@
       [...document.querySelectorAll('input[type="file"]')].some(
         (n) => n.files?.length,
       )
-    ) {
-      warn(
+    );
+  }
+  function choose(id, target = device, warning = warn) {
+    const current = route();
+    if (!target || target !== current.device || !validId(id)) return false;
+    if (current.thread === id) {
+      close();
+      return true;
+    }
+    if (hasComposerDraft()) {
+      warning(
         t(
           "当前会话有未发送的草稿或附件，请返回处理后再切换。",
           "Return to the current thread to handle your draft or attachments first.",
         ),
       );
-      return;
+      return false;
     }
-    const prefix = "/device/" + encodeURIComponent(device);
+    const prefix = "/device/" + encodeURIComponent(target);
     close();
     location.hash = "#" + prefix + "/thread/" + encodeURIComponent(id);
+    return true;
   }
   function item(row, current) {
     const { id, name, state, date, project } = row;
-    const b = button("cp-act-row", name + " · " + states[state](), () =>
-      choose(id),
-    );
+    const b = button("cp-act-row", name + " · " + states[state](), () => {
+      if (group(row) === "waiting" && window.codexPhoneInbox?.openThread(id))
+        return;
+      choose(id);
+    });
     b.dataset.state = state;
     b.dataset.id = id;
     if (row.unread) b.classList.add("cp-act-unread");
@@ -711,10 +760,15 @@
     );
     const back = button("cp-act-icon", t("返回", "Back"), close, "back");
     top.append(back, el("h2", "", heading));
+    const inbox =
+      window.codexPhoneInbox &&
+      button("cp-act-inbox", "", () => window.codexPhoneInbox.open());
+    if (inbox) top.append(inbox);
     if (compact()) {
       const toggle = button("cp-act-icon", "", () => {
         reminders = !reminders;
         badge();
+        window.codexPhoneInbox?.activityUpdated();
         try {
           localStorage.setItem(preference, reminders ? "on" : "off");
         } catch {
@@ -787,6 +841,7 @@
     panel.append(top, searchBar, filters, notice, list, sync);
     ui = {
       panel,
+      inbox,
       list,
       rows,
       filters,
@@ -796,6 +851,7 @@
       sync,
       refresh: retry,
     };
+    badge();
     search.addEventListener("input", () => {
       list.scrollTop = 0;
       render();
@@ -882,7 +938,11 @@
     else schedule(updated ? undefined : 8000);
   }
   function suspend() {
+    liveConnected = false;
     clearTimeout(poll);
+    clearTimeout(liveTimer);
+    liveTimer = null;
+    refreshAgain = false;
     dismiss();
   }
   window.addEventListener("offline", suspend);
@@ -894,6 +954,34 @@
     document.hidden ? suspend() : resume(),
   );
   narrow.addEventListener("change", resize);
-  window.codexPhoneActivity = { back: close };
+  window.addEventListener("codex-phone-live", ({ detail }) => {
+    if (!window.codexPhoneInbox || !device || detail?.deviceId !== device)
+      return;
+    if (detail.type === "sync") liveConnected = true;
+    if (detail.type === "offline" && liveConnected) {
+      liveConnected = false;
+      schedule(1000);
+    }
+    if (["sync", "activity", "pending", "resolved"].includes(detail.type))
+      refreshSoon();
+  });
+  window.codexPhoneActivity = {
+    back: close,
+    route,
+    choose,
+    validId,
+    t,
+    icon,
+    el,
+    button,
+    reminders: () => reminders,
+    title: (id) => feed.get(id)?.name || older.get(id)?.name,
+    inboxChanged(items) {
+      pending = pendingOf(items);
+      badge();
+      if (ui) render();
+      refreshSoon();
+    },
+  };
   resize();
 })();

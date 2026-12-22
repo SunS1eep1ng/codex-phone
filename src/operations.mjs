@@ -84,6 +84,25 @@ export class OperationJournal {
       }
     await this.persist();
   }
+  // A manual retry is possible only after checking the same pending
+  // snapshot again. Never silently resend a failed or uncertain answer.
+  async respond(params, execute, { requestId, retry = false }) {
+    const method = "codex-web/local/server-requests/respond";
+    const previous = this.data.operations.findLast(
+      (op) =>
+        op.method === method &&
+        (op.id === requestId || op.id.startsWith(requestId + ".")),
+    );
+    if (previous) {
+      if (previous.state === "completed")
+        throw new PhoneError("operation_already_completed");
+      if (!retry || previous.state === "pending")
+        throw new PhoneError("operation_outcome_unknown");
+      if (previous.state === "uncertain") await this.acknowledge(previous.id);
+      requestId += "." + randomUUID();
+    }
+    return this.run(method, params, execute, { requestId });
+  }
   async run(method, params, execute, { requestId = randomUUID() } = {}) {
     if (!WRITE_METHODS.has(method)) return execute();
     if (this.closing)

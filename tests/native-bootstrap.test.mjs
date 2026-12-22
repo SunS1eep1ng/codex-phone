@@ -165,3 +165,119 @@ test("renderer lifecycle rejects late old bootstraps and disposes only its own g
     context,
   );
 });
+
+test("colliding request ids and stale card identities cannot redirect legacy Desktop answers", async () => {
+  const calls = [],
+    events = [],
+    listeners = {};
+  const question = (threadId, question) => ({
+    id: 5,
+    method: "item/tool/requestUserInput",
+    params: { threadId, questions: [{ id: "__proto__", question }] },
+  });
+  const rows = {
+    first: { requests: [question("first", "One?")] },
+    second: { requests: [question("second", "Two?")] },
+  };
+  const manager = {
+    getHostId: () => "local",
+    getRecentConversations: () => Object.keys(rows).map((id) => ({ id })),
+    getConversation: (id) => rows[id],
+    addApprovalRequestListener: () => () => {},
+    addUserInputRequestListener: (fn) => {
+      listeners.input = fn;
+    },
+    addNotificationCallback: (_methods, fn) => {
+      listeners.notify = fn;
+    },
+    addTurnCompletedListener: () => () => {},
+    addStreamRoleStateCallback: () => () => {},
+    addConversationStateCallback: (fn) => {
+      listeners.state = fn;
+    },
+    async replyWithUserInputResponse(...args) {
+      calls.push(args);
+    },
+  };
+  const context = vm.createContext({
+    [name + "_manager"]: manager,
+    binding: (event) => events.push(JSON.parse(event).payload),
+  });
+  await vm.runInContext(createRendererBootstrapSource("binding"), context);
+  const rpc = (action, params) =>
+    vm.runInContext(
+      createRendererCommandSource("rpc", {
+        method: "codex-web/local/server-requests/" + action,
+        params,
+      }),
+      context,
+    );
+  const [first, second] = await rpc("pending");
+  assert.equal(first.id, 5);
+  assert(
+    Number.isSafeInteger(second.id) && second.id >= 0 && second.id !== first.id,
+  );
+  listeners.notify({
+    method: "serverRequest/resolved",
+    params: { requestId: 5 },
+  });
+  assert.equal((await rpc("pending")).length, 2);
+  rows.first.requests = [question("first", "Replacement?")];
+  listeners.input({ conversationId: "first", requestId: 5 });
+  const current = (await rpc("pending")).find(
+    (q) => q.conversationId === "first",
+  );
+  assert.notEqual(current.receivedAtIso, first.receivedAtIso);
+  const params = {
+    id: current.id,
+    threadId: "first",
+    expectedMethod: current.method,
+    expectedReceivedAtIso: current.receivedAtIso,
+    result: { answers: { ["__proto__"]: { answers: ["OK"] } } },
+  };
+  for (const override of [
+    { threadId: "second" },
+    { expectedMethod: "item/fileChange/requestApproval" },
+    { expectedReceivedAtIso: first.receivedAtIso },
+  ])
+    await assert.rejects(
+      rpc("respond", { ...params, ...override }),
+      /request_stale/,
+    );
+  await assert.rejects(
+    rpc("respond", { ...params, result: { answers: {} } }),
+    /invalid/,
+  );
+  assert.equal(calls.length, 0);
+  listeners.notify({
+    method: "serverRequest/resolved",
+    params: {
+      requestId: 5,
+      threadId: "first",
+    },
+  });
+  assert.equal((await rpc("pending")).length, 1);
+  await rpc("respond", {
+    ...params,
+    id: second.id,
+    threadId: "second",
+    expectedReceivedAtIso: second.receivedAtIso,
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
+    ["second", 5, params.result],
+  ]);
+  assert.equal((await rpc("pending")).length, 0);
+  assert(
+    events.some(
+      (e) =>
+        e.method === "server/request/resolved" &&
+        e.params.mode === "web" &&
+        e.params.id === second.id,
+    ),
+  );
+  listeners.state("first", {
+    requests: [question("first", "A"), question("first", "B")],
+  });
+  assert.equal((await rpc("pending")).length, 0);
+  await vm.runInContext(createRendererDisposeSource(), context);
+});

@@ -2,7 +2,7 @@
 
 ### Your Codex sessions. Now in your pocket.
 
-[简体中文](README.zh-CN.md) · [Windows installer](https://github.com/SunS1eep1ng/codex-phone/releases/download/v0.3.0/RemoteVibe-v0.3.0-Setup.exe) · [Android APK](https://github.com/SunS1eep1ng/codex-phone/releases/download/v0.3.0/codex-phone-v0.3.0.apk) · [Agent setup](docs/agent-setup.md) · [Troubleshooting](docs/troubleshooting.md)
+[简体中文](README.zh-CN.md) · [Windows installer](https://github.com/SunS1eep1ng/codex-phone/releases/download/v0.3.1/RemoteVibe-v0.3.1-Setup.exe) · [Android APK](https://github.com/SunS1eep1ng/codex-phone/releases/download/v0.3.1/codex-phone-v0.3.1.apk) · [Agent setup](docs/agent-setup.md) · [Troubleshooting](docs/troubleshooting.md)
 
 **Start at your desk. Continue on your phone. Pick up the same conversation when you return.**
 
@@ -10,20 +10,22 @@ codex-phone brings your existing **Codex Desktop conversations** to Android. Sen
 
 Pair your phone once, then open the app whenever you want to check in. **Your phone needs no ChatGPT login.**
 
-See which tasks need a decision in **Activity**. Tap an in-app alert to jump from the code you're reading to a conversation that just finished. Wrap long lines of code and file changes to read them on a narrow screen.
+**A question just came in from another thread?** Tap the banner, pick an option, add details and send the answers back to that thread. Your chat draft stays in place. Answer on the computer and the card clears from your phone.
+
+Open **Activity → Inbox** to review questions and approvals across conversations. Check the command or requested changes before deciding. Back in chat, look above the composer to see when Codex is reading a file, editing code or writing a reply.
 
 <p align="center">
-  <img src="docs/screens/activity.png" width="42%" alt="Activity grouped by waiting, error, running and completed">
-  <img src="docs/screens/alert.png" width="42%" alt="In-app completion alert while reading another thread">
+  <img src="docs/screens/live.png" width="42%" alt="A question from another thread arrives while Codex reads a file">
+  <img src="docs/screens/questions.png" width="42%" alt="Pick an option and add details on a single question card">
 </p>
 
-*v0.3.0 in a narrow browser with simulated conversations. The bell in Activity toggles foreground alerts. Lock-screen push is unavailable.*
+*v0.3.1 in a narrow browser with simulated conversations. The bell in Activity toggles foreground alerts. Lock-screen push is unavailable.*
 
 Windows 11 x64 · Android 8.0+ with a modern WebView · Self-hosted · MIT
 
 ## Start with two downloads
 
-The [v0.3.0 prerelease and checksums](https://github.com/SunS1eep1ng/codex-phone/releases/tag/v0.3.0) include a standalone Windows installer and a signed Android APK. Sign in to official Codex Desktop first. The Windows panel currently uses Chinese labels.
+The [v0.3.1 prerelease and checksums](https://github.com/SunS1eep1ng/codex-phone/releases/tag/v0.3.1) include a standalone Windows installer and a signed Android APK. Sign in to official Codex Desktop first. The Windows panel currently uses Chinese labels.
 
 1. **Double-click the installer.** Choose **安装并打开** (Install and open) → **设置连接** (Set up connection). Node, Git and Android build tools are unnecessary on the end user's PC.
 2. **Choose a relay.** Select **授权 Cloudflare** (Authorize), approve Wrangler's device code in your browser, check the account, then select **发布并启动** (Deploy and start). This creates a Worker and KV namespace under your own account and can use the free tier. Alternatively, choose **已有 HTTPS 中继** and [configure your existing reverse proxy](docs/relay.md).
@@ -33,6 +35,8 @@ The [v0.3.0 prerelease and checksums](https://github.com/SunS1eep1ng/codex-phone
 Find **远程vibe** in Start. Enable **登录 Windows 时启动** to launch in the tray at sign-in. Paused access stays paused. **我的手机** lets you revoke individual phones. To update or remove the installation, exit the panel from its tray menu and reopen Setup. Removal clears local grants and leaves cloud resources in your account.
 
 [Migration and rollback](docs/migration.md) · [Tested configurations](docs/compatibility.md) · [v0.3.0 plan (Chinese)](docs/plan-v0.3.0.zh-CN.md)
+
+**Upgrading from v0.3.0** — Exit the tray panel, choose **更新或修复** in the new installer and install the APK over the existing app. Keep the same public-edition pairing and v0.3.0 Worker. Custom relays should forward WebSockets on `/phone-api/live`.
 
 **Upgrading from v0.2.0** — Exit the Windows tray panel, run Setup and install the new APK over the old one to retain pairing. Upgrade both ends to get the new controls. To enable static file reuse on Cloudflare, pause access, choose **连接设置 → 重新授权**, select your original account and choose **发布并启动** again. The previous Worker blocks caching. [Relay details](docs/relay.md#cloudflare)
 

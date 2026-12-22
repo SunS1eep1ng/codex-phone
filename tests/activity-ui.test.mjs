@@ -94,8 +94,8 @@ function foreground({ muted = false, compact = true } = {}) {
     get nextDelay() {
       return poll()?.[1];
     },
-    async tick(data, status = 200, extra = {}) {
-      const [fn] = poll();
+    async tick(data, status = 200, extra = {}, ms) {
+      const [fn] = ms ? [...timers].find(([, delay]) => delay === ms) : poll();
       timers.delete(fn);
       pendingPage =
         data instanceof Promise
@@ -113,6 +113,24 @@ function foreground({ muted = false, compact = true } = {}) {
 
 const active = { id: "work", name: "Design", status: "active" };
 const done = { ...active, status: "idle", turnStatus: "completed" };
+test("a healthy live connection uses slow reconciliation and failure resumes fallback checks", async () => {
+  const ui = foreground();
+  ui.window.codexPhoneInbox = { activityUpdated() {} };
+  const event = (type) =>
+    ui.window.dispatchEvent(
+      Object.assign(new Event("codex-phone-live"), {
+        detail: { deviceId: "desk", type },
+      }),
+    );
+  event("sync");
+  assert.equal(ui.nextDelay, 300);
+  await ui.tick([active]);
+  assert.equal(ui.nextDelay, 120000);
+  event("offline");
+  assert.equal(ui.nextDelay, 1000);
+  await ui.tick([active]);
+  assert.equal(ui.nextDelay, 20000);
+});
 
 test("foreground activity alerts on new explicit results, suppresses the baseline, idle states and duplicates", async () => {
   const ui = foreground();
@@ -196,4 +214,44 @@ test("an old response cannot generate an alert after a device switch", async () 
   await ui.tick([done]);
   assert.equal(ui.calls.at(-1).path, "/phone-api/activity?deviceId=other");
   assert.equal(ui.alerts.length, 0);
+});
+
+test("activity responds to live hints once per burst and queues a trailing refresh after an in-flight read", async () => {
+  const ui = foreground();
+  ui.window.codexPhoneInbox = { count: () => 0, activityUpdated() {} };
+  const hint = (deviceId = "desk") =>
+    ui.window.dispatchEvent(
+      Object.assign(new Event("codex-phone-live"), {
+        detail: { deviceId, type: "pending" },
+      }),
+    );
+  hint("other");
+  assert.equal(ui.nextDelay, 8000);
+  hint();
+  hint();
+  hint();
+  assert.equal(ui.nextDelay, 300);
+  const deferred = Promise.withResolvers();
+  await ui.tick(deferred.promise);
+  assert.equal(ui.calls.length, 1);
+  hint();
+  hint();
+  // Keep the in-flight request open. Run the coalescing timer, not its timeout.
+  await ui.tick([], 200, {}, 300);
+  deferred.resolve({
+    ok: true,
+    json: async () => ({ data: [active], pending: [] }),
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(ui.nextDelay, 300);
+  await ui.tick([active], 200, {
+    pending: [{ conversationId: "work", method: "item/tool/requestUserInput" }],
+  });
+  assert.equal(ui.calls.length, 2);
+  assert.equal(ui.alerts.length, 0);
+  assert.equal(ui.badge, true);
+  hint();
+  ui.document.hidden = true;
+  ui.document.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(ui.nextDelay, undefined);
 });

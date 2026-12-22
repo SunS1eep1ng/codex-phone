@@ -1,0 +1,36 @@
+.cp-live-progress {
+  display: none;
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .cp-live-progress {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    flex: none;
+    padding: 3px 10px 5px;
+    font:
+      500 13px/20px system-ui,
+      sans-serif;
+    color: var(--cp-muted, inherit);
+  }
+  .cp-live-progress::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #07967e;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .cp-live-progress::before {
+      animation: cp-live-pulse 1.5s ease-in-out infinite alternate;
+    }
+    @keyframes cp-live-pulse {
+      0% {
+        opacity: 0.35;
+      }
+      100% {
+        opacity: 1;
+      }
+    }
+  }
+}

@@ -89,6 +89,9 @@ server {
 | `POST /phone-api/session` | `{deviceId,phoneId,credential}` → renewed session cookie |
 | `POST /phone-api/unpair` | Same credential payload → revoke credential/sessions/active WSS |
 | `GET /phone-api/health` | Authenticated native readiness |
+| `WS /phone-api/live?deviceId=…` | Authenticated foreground updates. Forward WebSocket upgrades and the device query unchanged. |
+| `GET /phone-api/inbox?deviceId=…` | Authenticated snapshot of open questions and approvals. Always bypass caches. |
+| `POST /phone-api/inbox/respond` | JSON with `deviceId`, `token` and `result`. Never retry a POST automatically. |
 | `GET /codex-api/*`, `WS /codex-api/ws` | Authenticated upstream/native business paths |
 
 Codes: 8 digits, 10 minutes, 20 wrong attempts. Credential: up to 365 days; session: up to 28 days. Server persists only hashes. Client keeps the credential in AES-GCM storage backed by Android Keystore. This authorizes access to native tools and files as the desktop user; pair only a phone you trust.

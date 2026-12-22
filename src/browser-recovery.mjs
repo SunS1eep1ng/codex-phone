@@ -452,11 +452,12 @@ export function installBrowserRecovery({
   controller = createRecoveryController({
     fetchSnapshot,
     getThreadId: () => parseThreadId(window.location.hash),
-    hasDraft: () => hasUnsentDraft(document),
+    hasDraft: () =>
+      window.codexPhoneInbox?.hasDraft?.() || hasUnsentDraft(document),
     deferReload: () =>
       document.visibilityState === "hidden" ||
       !!document.querySelector?.(
-        ".cp-pictures[open], .cp-act[open], .diff-viewer-backdrop, .image-modal-backdrop",
+        ".cp-pictures[open], .cp-act[open], .cp-inbox[open], .diff-viewer-backdrop, .image-modal-backdrop",
       ),
     reload: () => window.location.reload(),
     notify,
@@ -485,6 +486,7 @@ export function installBrowserRecovery({
   window.addEventListener("pageshow", pageshow);
   window.addEventListener("hashchange", check);
   window.addEventListener("codex-phone-activity-closed", resume);
+  window.addEventListener("codex-phone-inbox-closed", resume);
   document.addEventListener("visibilitychange", visibility);
   timer = window.setInterval(
     () => {
@@ -511,6 +513,7 @@ export function installBrowserRecovery({
       window.removeEventListener("pageshow", pageshow);
       window.removeEventListener("hashchange", check);
       window.removeEventListener("codex-phone-activity-closed", resume);
+      window.removeEventListener("codex-phone-inbox-closed", resume);
       document.removeEventListener("visibilitychange", visibility);
       banner?.remove();
       banner = null;

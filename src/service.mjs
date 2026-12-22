@@ -20,9 +20,10 @@ import { createHash, randomUUID } from "node:crypto";
 import { requestControl } from "./control-auth.mjs";
 import { OperationJournal } from "./operations.mjs";
 import { trackActivityTurns } from "./activity-feed.mjs";
+import { respondMethod } from "./inbox.mjs";
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const project = await readJSON(join(root, "package.json"), {
-  version: "0.3.0",
+  version: "0.3.1",
 });
 export const control = requestControl;
 export async function clientAssets(
@@ -355,7 +356,21 @@ export async function serve(config, dir, dependencies = {}) {
       recovery,
       acknowledgeOperation: (id) => journal.acknowledge(id),
       staticAssets: await clientAssets(),
-      nativeRPC: activity.rpc,
+      nativeRPC: (method, params, options) => {
+        if (method !== respondMethod) return activity.rpc(method, params);
+        return journal.respond(
+          params,
+          () => {
+            if (stopping) throw new PhoneError("service_stopping");
+            if (!options.authorized())
+              throw new PhoneError("phone_not_authorized");
+            if (options.epoch !== driver.epoch)
+              throw new PhoneError("request_stale");
+            return driver.rpc(method, params, { expectedEpoch: options.epoch });
+          },
+          options,
+        );
+      },
       nativeEvents: driver,
       apkPath: join(root, `release/codex-phone-v${project.version}.apk`),
     });

@@ -68,8 +68,10 @@ export function createRendererBootstrapSource(
     let disposed = false;
     const disposers = [];
     const pendingServerRequests = new Map();
-    const respondingServerRequestIds = new Set();
-    const desktopResolvedDuringResponseIds = new Set();
+    const requestIds = new Map();
+    const inputMethod = 'item/tool/requestUserInput';
+    let nextId = Number.MAX_SAFE_INTEGER;
+    let lastReceived = 0;
     const emit = (kind, payload) => {
       if (disposed) return;
       const binding = globalThis[bindingName];
@@ -82,62 +84,81 @@ export function createRendererBootstrapSource(
       if (typeof value === 'function') disposers.push(value);
     };
     const readRequestId = (value) => {
-      const id = value && typeof value === 'object'
-        ? (value.id ?? value.requestId ?? value.request_id)
-        : null;
+      const id = value?.id ?? value?.requestId ?? value?.request_id;
+      if (typeof id === 'string' && id.length) return id;
       return Number.isSafeInteger(id) && id >= 0 ? id : null;
     };
-    const approvalMethodByKind = {
-      commandExecution: 'item/commandExecution/requestApproval',
-      fileChange: 'item/fileChange/requestApproval',
-      permissionRequest: 'item/permissions/requestApproval'
+    const supportedMethods = new Set([
+      'item/commandExecution/requestApproval',
+      'item/fileChange/requestApproval',
+      'item/permissions/requestApproval',
+      inputMethod
+    ]);
+    const resolveRequest = (entry, mode) => {
+      const { id, conversationId, method } = entry.pending;
+      if (pendingServerRequests.get(id) !== entry) return;
+      requestIds.delete(entry.key);
+      pendingServerRequests.delete(id);
+      emit('notification', {
+        method: 'server/request/resolved',
+        params: { id, conversationId, method, mode, resolvedAtIso: new Date().toISOString() }
+      });
     };
-    const approvalKindByMethod = Object.fromEntries(
-      Object.entries(approvalMethodByKind).map(([kind, method]) => [method, kind])
-    );
-    const captureApprovalRequest = (event) => {
-      if (!event || typeof event !== 'object') return;
-      const id = readRequestId(event);
-      const conversationId = typeof event.conversationId === 'string' ? event.conversationId.trim() : '';
-      if (id === null || !conversationId) return;
-      let conversation = null;
-      try { conversation = manager.getConversation(conversationId); } catch {}
-      const requests = conversation && Array.isArray(conversation.requests) ? conversation.requests : [];
-      const request = requests.find((candidate) => readRequestId(candidate) === id) ?? null;
-      const method = request && typeof request.method === 'string'
-        ? request.method.trim()
-        : (approvalMethodByKind[event.kind] ?? '');
-      if (id === null || !method) return;
-      const pending = {
-        id,
-        method,
-        conversationId,
-        params: request && Object.prototype.hasOwnProperty.call(request, 'params')
-          ? request.params
-          : { threadId: conversationId, reason: event.reason ?? null },
-        receivedAtIso: new Date().toISOString()
-      };
-      pendingServerRequests.set(id, pending);
+    // The web protocol requires non-negative integers. Desktop request ids
+    // can also be strings, or the same integer in two different threads.
+    const capture = (conversationId, request) => {
+      const rawId = readRequestId(request);
+      const method = request?.method;
+      if (rawId === null || !supportedMethods.has(method)) return;
+      const params = request.params ?? { threadId: conversationId };
+      if (params.threadId && params.threadId !== conversationId) return;
+      const key = JSON.stringify([conversationId, rawId]);
+      const previous = pendingServerRequests.get(requestIds.get(key));
+      const fingerprint = JSON.stringify([method, params]);
+      if (previous?.fingerprint === fingerprint) return;
+      if (previous) resolveRequest(previous, 'desktop');
+      let id = rawId;
+      if (!Number.isSafeInteger(id) || pendingServerRequests.has(id)) {
+        while (pendingServerRequests.has(nextId)) nextId--;
+        id = nextId--;
+      }
+      lastReceived = Math.max(Date.now(), lastReceived + 1);
+      const pending = { id, method, conversationId, params, receivedAtIso: new Date(lastReceived).toISOString() };
+      requestIds.set(key, id);
+      pendingServerRequests.set(id, { rawId, key, pending, fingerprint, responding: false });
       emit('notification', { method: 'server/request', params: pending });
     };
-    addDisposer(manager.addApprovalRequestListener(captureApprovalRequest));
-    if (typeof manager.getRecentConversations === 'function') {
-      let recentConversations = [];
-      try { recentConversations = manager.getRecentConversations() ?? []; } catch {}
-      for (const summary of recentConversations) {
-        const conversationId = summary && typeof summary.id === 'string' ? summary.id.trim() : '';
-        if (!conversationId) continue;
-        let conversation = null;
-        try { conversation = manager.getConversation(conversationId); } catch {}
-        const requests = conversation && Array.isArray(conversation.requests) ? conversation.requests : [];
-        for (const request of requests) {
-          const id = readRequestId(request);
-          const method = request && typeof request.method === 'string' ? request.method.trim() : '';
-          const kind = approvalKindByMethod[method];
-          if (id === null || !kind) continue;
-          captureApprovalRequest({ conversationId, requestId: id, kind });
+    const reconcile = (conversationId, state) => {
+      if (typeof conversationId !== 'string' || !conversationId || !Array.isArray(state?.requests)) return;
+      const requests = new Map();
+      for (const request of state.requests) {
+        const rawId = readRequestId(request);
+        if (rawId === null) continue;
+        // Two different entries sharing a raw id in one thread are ambiguous.
+        requests.set(rawId, requests.has(rawId) ? null : request);
+      }
+      for (const entry of pendingServerRequests.values()) {
+        if (entry.pending.conversationId !== conversationId) continue;
+        const request = requests.get(entry.rawId);
+        if (!supportedMethods.has(request?.method) ||
+            (request.params?.threadId && request.params.threadId !== conversationId)) {
+          resolveRequest(entry, 'desktop');
         }
       }
+      for (const request of requests.values()) if (request) capture(conversationId, request);
+    };
+    const refresh = ({ conversationId }) => {
+      let state;
+      try { state = manager.getConversation(conversationId); } catch { return; }
+      reconcile(conversationId, state);
+    };
+    addDisposer(manager.addApprovalRequestListener(refresh));
+    if (typeof manager.addUserInputRequestListener === 'function')
+      addDisposer(manager.addUserInputRequestListener(refresh));
+    if (typeof manager.getRecentConversations === 'function') {
+      let summaries = [];
+      try { summaries = manager.getRecentConversations() ?? []; } catch {}
+      for (const summary of summaries) refresh({ conversationId: summary?.id });
     }
     const isMissingRolloutError = (error) => {
       let current = error;
@@ -172,16 +193,12 @@ export function createRendererBootstrapSource(
 
     addDisposer(manager.addNotificationCallback(notificationMethods, (event) => {
       if (event && event.method === 'serverRequest/resolved') {
-        const id = readRequestId(event.params);
-        const wasPending = id !== null && pendingServerRequests.delete(id);
-        const isResponding = id !== null && respondingServerRequestIds.has(id);
-        if (id !== null && isResponding) desktopResolvedDuringResponseIds.add(id);
-        if (id !== null && (wasPending || isResponding)) {
-          emit('notification', {
-            method: 'server/request/resolved',
-            params: { id, mode: 'desktop', resolvedAtIso: new Date().toISOString() }
-          });
-        }
+        const rawId = readRequestId(event.params);
+        const thread = event.params?.threadId ?? event.params?.conversationId;
+        const matches = [...pendingServerRequests.values()].filter(
+          (entry) => entry.rawId === rawId && (!thread || entry.pending.conversationId === thread)
+        );
+        if (matches.length === 1) resolveRequest(matches[0], 'desktop');
       }
       emit('notification', event);
     }));
@@ -193,6 +210,7 @@ export function createRendererBootstrapSource(
     }));
     if (typeof manager.addConversationStateCallback === 'function') {
       addDisposer(manager.addConversationStateCallback((threadId, state) => {
+        reconcile(threadId, state);
         emit('conversationState', {
           threadId,
           active: typeof manager.isConversationStreaming === 'function'
@@ -232,16 +250,21 @@ export function createRendererBootstrapSource(
           throw new Error('Desktop RPC method is invalid.');
         }
         if (method === 'codex-web/local/server-requests/pending') {
-          return Array.from(pendingServerRequests.values());
+          return Array.from(pendingServerRequests.values(), (entry) => entry.pending);
         }
         if (method === 'codex-web/local/server-requests/respond') {
           const id = readRequestId(params);
-          if (id === null) throw new Error('Desktop server request response requires an integer id.');
-          const pending = pendingServerRequests.get(id);
-          if (!pending) throw new Error('No pending Desktop server request found for id ' + String(id) + '.');
+          const entry = pendingServerRequests.get(id);
+          const pending = entry?.pending;
+          if (!pending || entry.responding ||
+              (params.threadId !== undefined && params.threadId !== pending.conversationId) ||
+              (params.expectedMethod !== undefined && params.expectedMethod !== pending.method) ||
+              (params.expectedReceivedAtIso !== undefined && params.expectedReceivedAtIso !== pending.receivedAtIso))
+            throw new Error('request_stale');
           const electronBridge = globalThis.electronBridge;
           const nativeReply = typeof manager.replyToServerRequest === 'function';
-          if (!nativeReply && (!electronBridge || typeof electronBridge.sendMessageFromView !== 'function')) {
+          const legacyInput = pending.method === inputMethod && typeof manager.replyWithUserInputResponse === 'function';
+          if (!nativeReply && !legacyInput && (pending.method === inputMethod || !electronBridge || typeof electronBridge.sendMessageFromView !== 'function')) {
             throw new Error('Codex Desktop response bridge is unavailable.');
           }
           const hasError = Boolean(params && typeof params === 'object' && params.error);
@@ -253,7 +276,7 @@ export function createRendererBootstrapSource(
             responseMessage = {
               type: 'reply-with-command-execution-approval-decision',
               conversationId: pending.conversationId,
-              requestId: id,
+              requestId: entry.rawId,
               decision
             };
           } else if (pending.method === 'item/fileChange/requestApproval') {
@@ -262,7 +285,7 @@ export function createRendererBootstrapSource(
             responseMessage = {
               type: 'reply-with-file-change-approval-decision',
               conversationId: pending.conversationId,
-              requestId: id,
+              requestId: entry.rawId,
               decision
             };
           } else if (pending.method === 'item/permissions/requestApproval') {
@@ -273,45 +296,41 @@ export function createRendererBootstrapSource(
             responseMessage = {
               type: 'reply-with-permissions-request-approval-response',
               conversationId: pending.conversationId,
-              requestId: id,
+              requestId: entry.rawId,
               response
+            };
+          } else if (pending.method === inputMethod) {
+            const questions = pending.params.questions;
+            const answers = result?.answers;
+            if (hasError || !Array.isArray(questions) || !questions.length ||
+                !answers || typeof answers !== 'object' || Array.isArray(answers) ||
+                Object.keys(answers).length !== questions.length ||
+                new Set(questions.map((q) => q.id)).size !== questions.length ||
+                questions.some(({ id }) => {
+                  const values = answers[id]?.answers;
+                  return !Object.hasOwn(answers, id) || !Array.isArray(values) || values.length !== 1 ||
+                    typeof values[0] !== 'string' || !values[0].trim();
+                })) throw new Error('Desktop question response is invalid.');
+            responseMessage = {
+              conversationId: pending.conversationId,
+              requestId: entry.rawId,
+              response: { answers }
             };
           } else {
             throw new Error('Desktop server request method is not supported: ' + pending.method + '.');
           }
-          pendingServerRequests.delete(id);
-          respondingServerRequestIds.add(id);
-          let resolvedByDesktop = false;
+          entry.responding = true;
           try {
-            if (nativeReply) await manager.replyToServerRequest(pending, responseMessage);
+            if (nativeReply) await manager.replyToServerRequest({ ...pending, id: entry.rawId }, responseMessage);
+            else if (legacyInput) await manager.replyWithUserInputResponse(pending.conversationId, entry.rawId, responseMessage.response);
             else await electronBridge.sendMessageFromView(responseMessage);
+            resolveRequest(entry, 'web');
           } catch (error) {
-            resolvedByDesktop = desktopResolvedDuringResponseIds.has(id);
-            if (!resolvedByDesktop) {
-              let conversation = null;
-              try { conversation = manager.getConversation(pending.conversationId); } catch {}
-              const requests = conversation && Array.isArray(conversation.requests)
-                ? conversation.requests
-                : null;
-              if (requests === null || requests.some((request) => readRequestId(request) === id)) {
-                pendingServerRequests.set(id, pending);
-              }
-            }
+            if (error?.message === 'request_stale') resolveRequest(entry, 'desktop');
+            else refresh(pending);
             throw error;
           } finally {
-            if (desktopResolvedDuringResponseIds.delete(id)) resolvedByDesktop = true;
-            respondingServerRequestIds.delete(id);
-          }
-          if (!resolvedByDesktop) {
-            emit('notification', {
-              method: 'server/request/resolved',
-              params: {
-                id,
-                method: pending.method,
-                mode: 'web',
-                resolvedAtIso: new Date().toISOString()
-              }
-            });
+            entry.responding = false;
           }
           return {};
         }
@@ -361,7 +380,7 @@ export function createRendererCommandSource(
     }
     ${
       command === "rpc"
-        ? `return adapter.rpc(${JSON.stringify(params.method)}, ${JSON.stringify(params.params ?? null)});`
+        ? `return adapter.rpc(${JSON.stringify(params.method)}, JSON.parse(${JSON.stringify(JSON.stringify(params.params ?? null))}));`
         : `return adapter[${JSON.stringify(command)}](${JSON.stringify(params)});`
     }
   })()`;

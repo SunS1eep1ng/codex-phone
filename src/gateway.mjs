@@ -4,6 +4,8 @@ import { equal } from "./auth.mjs";
 import { createThreadImages } from "./thread-images.mjs";
 import { createHistoryPages } from "./history-pages.mjs";
 import { loadActivityFeed, parseActivityQuery } from "./activity-feed.mjs";
+import { createInbox } from "./inbox.mjs";
+import { createLiveChannel } from "./live.mjs";
 import { verifyControlRequest, controlResponse } from "./control-auth.mjs";
 const allowedAPI = new Set([
   "rpc",
@@ -82,6 +84,15 @@ export function createGateway({
     });
   const images = nativeRPC && createThreadImages(config.deviceId, readThread);
   const pages = nativeRPC && createHistoryPages(readThread, nativeEvents);
+  const inbox = createInbox({
+    nativeRPC,
+    nativeEvents,
+    deviceId: config.deviceId,
+  });
+  const live = createLiveChannel({ nativeEvents, deviceId: config.deviceId });
+  const deviceQuery = (url) =>
+    url.searchParams.size === 1 &&
+    url.searchParams.get("deviceId") === config.deviceId;
   upstream.attachWebSocket(virtual);
   const sockets = new Map();
   const streams = new Map();
@@ -215,6 +226,35 @@ export function createGateway({
           return json(res, 401, { error: "phone_not_authorized" });
       }
       if (path === "/phone-api/health") return json(res, 200, await health());
+      if (path === "/phone-api/inbox" || path === "/phone-api/inbox/respond") {
+        const writing = path.endsWith("/respond");
+        if (req.method !== (writing ? "POST" : "GET"))
+          return json(res, 405, { error: "method_not_allowed" });
+        if (!writing && !deviceQuery(url))
+          return json(res, 409, { error: "wrong_computer" });
+        if (
+          writing &&
+          (url.search ||
+            !/^application\/json(?:;|$)/i.test(
+              req.headers["content-type"] || "",
+            ))
+        )
+          return json(res, 415, { error: "json_required" });
+        let submission;
+        if (writing) {
+          try {
+            submission = await bodyJSON(req, 65536);
+          } catch (e) {
+            return json(res, e.status || 422, { error: "invalid_response" });
+          }
+        }
+        const result = await inbox(
+          phone.phoneId,
+          () => auth.authorized(req)?.phoneId === phone.phoneId,
+          submission,
+        );
+        return json(res, result.status, result.body);
+      }
       if (path === "/phone-api/activity") {
         if (req.method !== "GET")
           return json(res, 405, { error: "method_not_allowed" });
@@ -421,15 +461,21 @@ export function createGateway({
   auth.listeners.add(onRevoke);
   server.on("upgrade", (req, socket, head) => {
     try {
-      const path = new URL(req.url, "http://localhost").pathname;
+      const url = new URL(req.url, "http://localhost");
+      const path = url.pathname;
+      const isLive = path === "/phone-api/live" && deviceQuery(url);
       const phone = auth.authorized(req);
       if (
         !phone ||
-        path !== "/codex-api/ws" ||
+        (!isLive && path !== "/codex-api/ws") ||
         (req.headers.origin && req.headers.origin !== config.relay.endpoint)
       )
         return reject(socket);
       sockets.set(socket, { phoneId: phone.phoneId, req });
+      if (isLive) {
+        socket.once("close", () => sockets.delete(socket));
+        return live.upgrade(req, socket, head);
+      }
       const pageId = validPage(
         /(?:^|;\s*)codex_phone_page=([^;]+)/.exec(
           req.headers.cookie || "",
@@ -448,6 +494,7 @@ export function createGateway({
     }
   });
   server.on("close", () => {
+    live.close();
     pages?.close();
     auth.listeners.delete(onRevoke);
     clearInterval(authorizationTimer);
@@ -456,6 +503,7 @@ export function createGateway({
     server,
     virtual,
     close() {
+      live.close();
       pages?.close();
       clearInterval(authorizationTimer);
       auth.listeners.delete(onRevoke);

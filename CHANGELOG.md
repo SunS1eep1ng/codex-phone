@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.1 — Answer from your phone / 手机端实时问答
+
+- Answer native question cards, including multi-question forms and supported asynchronous follow-ups. Open Activity → Inbox for questions, commands, file changes and permission requests.
+- A foreground WebSocket announces changes across conversations and shows progress above the composer. On reconnection the phone rereads pending requests. Unconfirmed answers require manual review before retry.
+- 在手机上直接回答桌面原生问题，选择、填写后一次提交多题。活动页的待办中心汇总提问、命令、文件和权限申请。
+- 前台实时提示其他会话的变化，输入框上方展示当前进度。在电脑上处理后手机撤下题卡。断线恢复时重新读取待办，未确认的回答需人工核对后再提交。
+
+[Acceptance / 实测范围](docs/compatibility.md)
+
 ## 0.3.0 — Follow tasks from your phone / 手机活动与连接恢复
 
 - See pending decisions, running tasks, errors, unread updates and confirmed completions in Activity. Tap a foreground alert to return to the corresponding Desktop thread. Use the bell to mute alerts. Code and file changes now support line wrapping.

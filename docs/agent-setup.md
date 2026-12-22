@@ -2,9 +2,11 @@
 
 Read `AGENTS.md`, then this file. Use the user's own installation. Source commands run from the checkout root. Keep deployment-specific choices in settings.
 
-## Default path for v0.3.0
+## Default path for v0.3.1
 
-Use the [installer and signed APK](https://github.com/SunS1eep1ng/codex-phone/releases/tag/v0.3.0) for an ordinary PC. Verify both downloads against SHA256SUMS. Setup includes Node, Wrangler, cloudflared and the Windows panel. Follow the four steps in [Quick start](../README.md#start-with-two-downloads). A person approves the account, normally exits Desktop if prompted and pairs the phone. Check the native thread and external connection separately. Use the original Windows installer for repair and removal. Check [migration](migration.md) before replacing any previous route.
+Keep the existing public-edition state, pairing and relay when upgrading from v0.3.0. In a test thread, check that a native structured question appears under Activity → Inbox. Have the user submit once on the phone and verify the same thread on Desktop. Answer the next question on Desktop and check that the phone clears the card. Inspect the thread before retrying an unconfirmed submission. Leave answers and approval decisions to the user.
+
+Use the [installer and signed APK](https://github.com/SunS1eep1ng/codex-phone/releases/tag/v0.3.1) for an ordinary PC. Verify both downloads against SHA256SUMS. Setup includes Node, Wrangler, cloudflared and the Windows panel. Follow the four steps in [Quick start](../README.md#start-with-two-downloads). A person approves the account, normally exits Desktop if prompted and pairs the phone. Check the native thread and external connection separately. Use the original Windows installer for repair and removal. Check [migration](migration.md) before replacing any previous route.
 
 For a v0.2.0 upgrade, keep the state directory and install both packages in place. A previously deployed Cloudflare Worker continues to block static caching. Explain the [optional same-account redeploy](relay.md#cloudflare) before changing cloud resources. Check that the fixed origin stays the same and the existing grant renews.
 

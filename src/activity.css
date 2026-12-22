@@ -196,6 +196,19 @@
     height: 44px;
     border-radius: 50%;
   }
+  .cp-act button.cp-act-inbox {
+    margin-inline: 4px;
+    padding: 0 13px;
+    min-height: 38px;
+    flex: none;
+    border-radius: 20px;
+    background: var(--cp-tint);
+    font-weight: 600;
+  }
+  .cp-act button.cp-act-waiting {
+    background: var(--cp-alert);
+    color: var(--cp-wait);
+  }
   .cp-act-icon .cp-pulse-icon {
     height: 22px;
     width: 22px;
@@ -464,6 +477,10 @@
     }
   }
   @media (max-width: 360px) {
+    .cp-act button.cp-act-inbox {
+      padding: 0 8px;
+      font-size: 13px;
+    }
     .cp-act button.cp-act-filter {
       font-size: 13px;
       padding: 0 10px;

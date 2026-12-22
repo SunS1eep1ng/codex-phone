@@ -2,6 +2,34 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { LocalAgent, encodeResponse } from "../src/agent.mjs";
+test("chat cannot consume dedicated inbox questions, approvals stay visible", async () => {
+  const driver = new EventEmitter();
+  const question = { id: 42, method: "item/tool/requestUserInput" };
+  const approval = { id: 43, method: "item/fileChange/requestApproval" };
+  driver.rpc = async () => [question, approval];
+  const agent = new LocalAgent({}, driver);
+  const sent = [];
+  agent.connected = true;
+  agent.send = async (frame) => sent.push(frame);
+  for (const params of [question, approval])
+    driver.emit("event", {
+      kind: "notification",
+      payload: { method: "server/request", params },
+    });
+  assert.deepEqual(
+    sent.map((s) => s.event.payload.params),
+    [approval],
+  );
+  assert.deepEqual(
+    await agent.execute({
+      method: "rpc",
+      params: { method: "codex-web/local/server-requests/pending" },
+    }),
+    [approval],
+  );
+  assert.deepEqual(await driver.rpc(), [question, approval]);
+  agent.stop();
+});
 class MockSocket extends EventEmitter {
   constructor({ autoCallback = true } = {}) {
     super();

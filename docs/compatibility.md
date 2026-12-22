@@ -1,5 +1,19 @@
 # Compatibility and acceptance / 兼容与验收
 
+## v0.3.1 prerelease / 预发行版
+
+| Environment / 环境 | Verified locally / 本地验证 |
+| --- | --- |
+| Windows 11 x64 | 187 Node tests and 50 panel checks. Packaged install, upgrade, rollback, shortcuts, gateway, mock pairing and cleanup passed in isolation. 隔离安装、更新、回退、快捷方式、网关、模拟配对与清理通过 |
+| Codex Desktop 26.1215.5372.0 | Read-only list, history and pending request checks. Observed native command and file-change events. 原生会话列表、历史和待办只读检查通过，观察到命令执行和文件改动事件 |
+| Interaction adapter / 交互适配 | Simulated synchronous and asynchronous answers, same-thread dispatch, stale and duplicate submissions, cancellation, cross-thread updates, lost acknowledgements and approval scopes. 模拟问答、同会话续接、过期、重复、撤销、跨会话提醒、确认丢失与审批范围 |
+| Mobile UI / 手机界面 | Built UI, real loopback gateway and simulated desktop in Chromium at 320, 390 and 430 CSS pixels and WebKit at 390. Cross-thread form, drafts, approval, desktop resolution and progress passed. 编译后界面与本机网关联测，覆盖跨会话答题、草稿、审批、电脑先答和进度 |
+| Android | versionCode 9, API 26–35 (minimum and target), same project signing certificate. JVM pairing, QR, recovery and image tests passed. 公开版原签名，配对、扫码、重连和图片存储通过 JVM 检查 |
+
+**Pending hardware checks** — Physical phone upgrade, real questions and approvals in an active Desktop thread, live mobile data and the deployed relay. The Windows installer has no Authenticode signature. Alerts are foreground only.
+
+**待实机验证**　手机覆盖安装、真实桌面问答和审批、移动网络与实际中继。Windows 安装程序未做 Authenticode 签名。提醒在应用前台生效。
+
 ## v0.3.0 prerelease / 预发行版
 
 [Release](https://github.com/SunS1eep1ng/codex-phone/releases/tag/v0.3.0) · [Windows and Android CI](https://github.com/SunS1eep1ng/codex-phone/actions/runs/50807763910) · `6abee36`

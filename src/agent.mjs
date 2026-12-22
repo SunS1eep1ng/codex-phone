@@ -2,6 +2,7 @@ import WebSocket from "ws";
 import { EventEmitter } from "node:events";
 import { randomBytes } from "node:crypto";
 import { localOperation } from "./local-ops.mjs";
+import { pendingMethod, questionMethod } from "./inbox.mjs";
 const MAX_FRAME_BYTES = 1024 * 1024;
 const PROTOCOL_RESPONSE_BYTES = 256 * 1024 * 1024;
 const errorWithCode = (code, message) =>
@@ -73,6 +74,14 @@ export class LocalAgent extends EventEmitter {
     this.timer = null;
     this.needsResync = true;
     this.onEvent = (event) => {
+      // Upstream automatically consumes ordinary chat as an answer to a
+      // single pending question. Only the explicit inbox may answer it.
+      if (
+        event?.kind === "notification" &&
+        event.payload?.method === "server/request" &&
+        event.payload.params?.method === questionMethod
+      )
+        return;
       if (!this.connected) {
         this.needsResync = true;
         return;
@@ -385,9 +394,12 @@ export class LocalAgent extends EventEmitter {
       !method.startsWith("codex-web/local/server-requests/")
     )
       return localOperation(method, message.params.params);
-    return this.driver.rpc(method, message.params.params, {
+    const result = await this.driver.rpc(method, message.params.params, {
       requestId: message.id,
     });
+    if (method === pendingMethod && Array.isArray(result))
+      return result.filter((r) => r.method !== questionMethod);
+    return result;
   }
   async finishRequest(message, entry) {
     let response;

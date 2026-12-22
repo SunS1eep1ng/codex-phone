@@ -58,13 +58,23 @@ The dedicated launcher enables an external supervisor for the companion. It reco
 
 ## Mobile activity / 手机活动
 
-The gateway tracks up to 128 recent native turn events for the current driver, for at most 24 hours. An idle conversation alone never indicates completion. With reminders enabled, a compatible foreground page checks for changes after the initial baseline, typically every 20 seconds for active work or 45 seconds when idle. Muting the bell stops these extra checks while Activity is closed. No external push provider is used.
+The gateway tracks up to 128 recent native turn events for the current driver, for at most 24 hours. An idle conversation alone never indicates completion. A foreground WebSocket on `/phone-api/live` announces changes. Activity reconciles every two minutes while connected and falls back to checks every 20 seconds for active work or 45 seconds when idle. Muting the bell stops these extra activity reads while Activity is closed. No external push provider is used.
 
-网关仅在当前桌面连接中保留最多 128 条近期任务状态标记，最长 24 小时。仅凭空闲状态不能判断已完成。首次读取用来建立基线，随后在应用前台跟进变化。有任务运行时通常约 20 秒检查一次，空闲约 45 秒。关闭铃铛后，离开活动页就停止额外检查。
+网关在当前桌面连接中保留最多 128 条近期任务状态标记，最长 24 小时。仅凭空闲状态不能判断已完成。应用在前台通过 WebSocket 接收变化，活动列表每两分钟核对一次。连接中断时，有任务运行通常约 20 秒检查一次，空闲约 45 秒。关闭铃铛后，离开活动页就停止额外的活动列表检查。
 
 The narrow-screen toolbar and drawer open the same Activity view. The gateway advertises support with a `codex-phone-activity` metadata tag. Authenticated `GET /phone-api/activity` checks the selected device, reads one page of recent threads and the pending-request snapshot in parallel, and rechecks authorization before responding. Each page has up to 40 threads. Later pages use the opaque cursor and retain the first page's pending markers. Only summary fields are sent. A missing title can fall back to a short first line from the preview.
 
 On earlier deployments the APK uses the existing list and pending endpoints concurrently. Filtering, project search and quick reopens reuse the current document's summary data. The view pauses polling while hidden, searching, scrolling away from the top or reading older pages. A tap switches the hash route within the selected computer. With unsent content the app asks the user to handle the draft first.
+
+## Questions and progress / 提问与进度
+
+The `codex-phone-interactions` meta tag enables the inbox and live updates. The live channel sends progress labels and request identifiers. The existing chat socket streams message text. After a wakeup or reconnect, the phone reads `/phone-api/inbox` for the selected computer. Responses are bound to the phone, native connection and exact request snapshot. The gateway checks the pending request again and journals the write before sending. A lost confirmation requires explicit review.
+
+The Desktop adapter routes synchronous questions through the native user-input response. On compatible Desktop services, the unanswered question index identifies the pending items in a turn. One native follow-up carries the answers to those items. The desktop coordinator handles delivery while working or after the turn completes. A plain chat message never implicitly answers an inbox form.
+
+页面通过 `codex-phone-interactions` 标记启用待办与实时更新。实时通道只传进度类别和请求标识，聊天正文沿用原消息流。手机收到通知或重连后重新读取这台电脑的待办。提交时重新核对手机、桌面连接和题卡内容，先记录操作状态，再将回答交给桌面。
+
+同步问题走原生回答接口。支持异步提问的桌面提供未答问题索引，适配器将同一轮的回答合并为一次原生跟进，交由桌面决定如何继续。普通聊天和题卡分开处理。提交结果不明确时，用户需要先核对原会话。
 
 ## Migration / 迁移
 

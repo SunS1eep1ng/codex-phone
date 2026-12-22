@@ -69,7 +69,7 @@ await copyFile(
 await Promise.all(
   ["css", "js"].map(async (ext) => {
     const parts = await Promise.all(
-      ["mobile", "activity"].map((name) =>
+      ["mobile", "activity", "inbox", "live"].map((name) =>
         readFile(join(root, `src/${name}.${ext}`), "utf8"),
       ),
     );

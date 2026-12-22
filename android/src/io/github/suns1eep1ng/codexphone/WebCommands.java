@@ -26,7 +26,9 @@ final class WebCommands {
         // Legacy mobile.js uses a boolean singleton. Keep it intact. The independent
         // activity IIFE can initialize even if that old singleton already exists.
         + "if(!window.codexPhoneMobile || !window.codexPhonePictures || typeof"
-        + " window.codexPhoneActivity?.back!=='function'){\n"
+        + " window.codexPhoneActivity?.back!=='function'||"
+        + "(document.querySelector('meta[name=codex-phone-interactions]')&&"
+        + "(!window.codexPhoneInbox||!window.codexPhoneLive))){\n"
         + mobileJs
         + "\n}\nreturn window.codexPhoneMenu?.()===true;})()";
   }
@@ -38,6 +40,7 @@ final class WebCommands {
   static String back(String gatewayJson) {
     return "(()=>{"
         + guard(gatewayJson)
+        + "if(window.codexPhoneInbox?.back?.()===true)return 'handled';"
         + "if(window.codexPhonePictures?.back?.()===true)return 'handled';"
         + "if(window.codexPhoneActivity?.back?.()===true)return 'handled';"
         + "const preview=document.querySelector('.diff-viewer-mobile-sheet-backdrop')"
@@ -47,7 +50,7 @@ final class WebCommands {
         + "if(drawer){drawer.click();return 'handled';}"
         // Vue clears the file picker after creating attachment previews.
         + "const"
-        + " draft=document.querySelector('.thread-composer-attachment,.thread-composer-file-chip,"
+        + " draft=window.codexPhoneInbox?.hasDraft?.()||document.querySelector('.thread-composer-attachment,.thread-composer-file-chip,"
         + ".thread-composer-folder-chip,.thread-composer-skill-chip')"
         + "||Array.from(document.querySelectorAll('textarea')).some(n=>n.value.length)"
         + "||Array.from(document.querySelectorAll('[contenteditable]:not([contenteditable=false])'))"

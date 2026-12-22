@@ -72,6 +72,8 @@ export async function installServiceManager(
 
   const subscriptions = new Set();
   const conversations = new Map();
+  const asyncQuestions = new Map();
+  const inputMethod = "item/tool/requestUserInput";
   const notifications = new Set();
   const approvalListeners = new Set();
   const stateListeners = new Set();
@@ -105,6 +107,7 @@ export async function installServiceManager(
     release(remote);
     release(service);
     conversations.clear();
+    asyncQuestions.clear();
     notifications.clear();
     approvalListeners.clear();
     stateListeners.clear();
@@ -113,7 +116,7 @@ export async function installServiceManager(
     failure = error?.message || "Desktop manager service disconnected";
     dispose();
   };
-  const track = (promise) => {
+  const track = (promise, optional = false) => {
     const slot = {
       active: true,
       promise,
@@ -127,17 +130,18 @@ export async function installServiceManager(
       },
     };
     subscriptions.add(slot);
-    promise.onRpcBroken?.(broken);
+    const onBroken = optional ? () => slot.stop() : broken;
+    promise.onRpcBroken?.(onBroken);
     const ready = Promise.resolve(promise).then(
       (lease) => {
         if (!slot.active || disposed) release(lease);
         else {
           slot.lease = lease;
-          lease.onRpcBroken?.(broken);
+          lease.onRpcBroken?.(onBroken);
         }
       },
       (error) => {
-        if (slot.active) broken(error);
+        if (slot.active) onBroken(error);
         throw error;
       },
     );
@@ -145,7 +149,7 @@ export async function installServiceManager(
     ready.catch(() => {});
     return { stop: () => slot.stop(), ready };
   };
-  const subscribe = (request) => {
+  const subscribe = (request, optional = false) => {
     check();
     const listener = request.listener;
     return track(
@@ -156,12 +160,149 @@ export async function installServiceManager(
           if (!disposed) listener(...args);
         },
       }),
+      optional,
     );
+  };
+  const getConversation = (id) => {
+    const row = conversations.get(id);
+    if (!row) return null;
+    const extra = asyncQuestions.get(id)?.request;
+    if (!extra) return row;
+    return { ...row, requests: [...(row.requests ?? []), extra] };
+  };
+  const publish = (id) => {
+    const value = getConversation(id) ?? { requests: [] };
+    for (const listener of stateListeners) listener(id, value);
+  };
+  // A desktop reply can land between the compact list update and getTurn.
+  // Ignore pending/failed steering messages until Desktop accepts them.
+  const alreadyAnswered = (item, ids) => {
+    const accepted =
+      item?.type === "steeringUserMessage" &&
+      (item.status === "accepted" || item.steerAcknowledged === true);
+    const content =
+      item?.type === "userMessage"
+        ? item.content
+        : accepted
+          ? item.input
+          : null;
+    if (!Array.isArray(content)) return false;
+    const text = content
+      .filter((e) => e?.type === "text")
+      .map((e) => e.text)
+      .join("\n")
+      .trim();
+    const start = "<send_user_message_question_reply>",
+      end = "</send_user_message_question_reply>";
+    if (!text.startsWith(start) || !text.endsWith(end)) return false;
+    try {
+      const data = JSON.parse(text.slice(start.length, -end.length));
+      return [data].flat().some((reply) => ids.has(reply?.questionItemId));
+    } catch {
+      return false;
+    }
+  };
+  // Only Desktop's current unanswered index is authoritative. A turn can
+  // contain old questions, answers already accepted as steering, or both.
+  const readAsyncRequest = (id, state, turn) => {
+    if (
+      turn?.turnId !== state.turnId ||
+      !["inProgress", "completed"].includes(turn.status) ||
+      !Array.isArray(turn.items)
+    )
+      return null;
+    const questions = [];
+    const ids = new Set(state.questionIds);
+    for (const item of turn.items) {
+      if (alreadyAnswered(item, ids)) return null;
+      if (item?.type !== "agentMessage" || !Array.isArray(item.questions))
+        continue;
+      for (const [index, question] of item.questions.entries()) {
+        const key = JSON.stringify([
+          "request_user_input_async",
+          item.id,
+          index,
+        ]);
+        if (!ids.has(key) || state.sent.has(key)) continue;
+        const text = question?.question ?? question?.title;
+        if (typeof text !== "string" || !text.trim()) return null;
+        const options = Array.isArray(question.options)
+          ? question.options.map((option) =>
+              typeof option === "string"
+                ? { label: option, description: "" }
+                : option,
+            )
+          : [];
+        questions.push({
+          id: key,
+          question: text,
+          header: question.header ?? "",
+          isOther: question.isOther ?? true,
+          isSecret: question.isSecret === true,
+          options,
+        });
+      }
+    }
+    if (
+      !questions.length ||
+      questions.length !== [...ids].filter((key) => !state.sent.has(key)).length
+    )
+      return null;
+    return {
+      id: "async:" + state.turnId,
+      method: inputMethod,
+      params: { threadId: id, turnId: state.turnId, async: true, questions },
+    };
+  };
+  const hydrate = async (id, state) => {
+    state.loading = true;
+    try {
+      const turn = await remote.getTurn(id, state.entityKey);
+      if (disposed || asyncQuestions.get(id) !== state) return;
+      state.request = readAsyncRequest(id, state, turn);
+      if (state.request) publish(id);
+    } catch {
+      // Leave the rest of the native connection usable. The next snapshot
+      // will retry the read, never a submission.
+    } finally {
+      state.loading = false;
+    }
   };
   const store = (id, value) => {
     if (disposed || !id || !value) return;
     conversations.set(id, value);
-    for (const listener of stateListeners) listener(id, value);
+    if (Object.hasOwn(value, "unansweredAsyncQuestions")) {
+      const current = asyncQuestions.get(id);
+      const index = value.unansweredAsyncQuestions;
+      if (
+        !index?.entityKey ||
+        !index.turnId ||
+        !["inProgress", "completed"].includes(index.status) ||
+        !Array.isArray(index.questionIds) ||
+        !index.questionIds.length
+      ) {
+        asyncQuestions.delete(id);
+      } else if (
+        current?.turnId !== index.turnId ||
+        current.entityKey !== index.entityKey ||
+        JSON.stringify(current.questionIds) !==
+          JSON.stringify(index.questionIds)
+      ) {
+        const state = {
+          ...index,
+          sent: current?.turnId === index.turnId ? current.sent : new Set(),
+        };
+        asyncQuestions.set(id, state);
+        void hydrate(id, state);
+      } else if (
+        !current.loading &&
+        !current.request &&
+        index.questionIds.some((key) => !current.sent.has(key))
+      ) {
+        void hydrate(id, current);
+      }
+    }
+    publish(id);
   };
   const notify = (event) => {
     for (const entry of notifications)
@@ -229,10 +370,16 @@ export async function installServiceManager(
             store(id, { ...value, id });
           }
           if (ids) {
+            const removed = new Set(conversations.keys());
+            for (const id of ids) removed.delete(id);
             const ordered = ids.map((id) => [id, conversations.get(id)]);
             conversations.clear();
             for (const [id, value] of ordered)
               if (value) conversations.set(id, value);
+            for (const id of removed) {
+              asyncQuestions.delete(id);
+              publish(id);
+            }
           }
           resolve();
         },
@@ -244,48 +391,158 @@ export async function installServiceManager(
     clearTimeout(recentTimer);
     check();
 
+    // Drop outstanding full reads if a resolution overtakes their response.
+    // This also covers a resolution arriving before the first snapshot.
+    const incoming = new Set();
+    const cancelReads = (params) => {
+      const id = params?.conversationId ?? params?.threadId;
+      for (const read of incoming)
+        if (!id || read.conversationId === id) incoming.delete(read);
+    };
+    const readIncoming = async (event) => {
+      const id = event.conversationId;
+      const before = conversations.get(id);
+      incoming.add(event);
+      try {
+        const value = await remote.getConversation(id);
+        if (
+          disposed ||
+          !incoming.has(event) ||
+          before !== conversations.get(id)
+        )
+          return;
+        if (Array.isArray(value?.requests))
+          store(id, { ...before, id, requests: value.requests });
+        if (
+          event.kind &&
+          value?.requests?.some((r) => r.id === event.requestId)
+        )
+          for (const listener of approvalListeners) listener(event);
+      } catch (error) {
+        if (event.kind && incoming.has(event)) broken(error);
+      } finally {
+        incoming.delete(event);
+      }
+    };
     const approvals = subscribe({
       type: "event",
       event: "approval-request",
-      listener: async (event) => {
-        try {
-          const value = await remote.getConversation(event.conversationId);
-          store(event.conversationId, value);
-          if (!disposed)
-            for (const listener of approvalListeners) listener(event);
-        } catch (error) {
-          broken(error);
-        }
-      },
+      listener: readIncoming,
     });
+    // Some older managers publish only recentThreads snapshots.
+    try {
+      subscribe(
+        {
+          type: "event",
+          event: "user-input-request",
+          listener: readIncoming,
+        },
+        true,
+      );
+    } catch {}
     const resolved = subscribe({
       type: "event",
       event: "approval-resolved",
       listener: (event) => {
+        cancelReads(event);
         const id = event.requestId ?? event.id;
-        for (const value of conversations.values())
-          if (Array.isArray(value.requests))
-            value.requests = value.requests.filter(
-              (request) => request.id !== id,
-            );
-        notify({ method: "serverRequest/resolved", params: { requestId: id } });
+        const matches = [...conversations].filter(
+          ([key, value]) =>
+            (!event.conversationId || event.conversationId === key) &&
+            value.requests?.some((request) => request.id === id),
+        );
+        if (matches.length !== 1) return;
+        const [conversationId, value] = matches[0];
+        conversations.set(conversationId, {
+          ...value,
+          requests: value.requests.filter((request) => request.id !== id),
+        });
+        notify({
+          method: "serverRequest/resolved",
+          params: { requestId: id, conversationId },
+        });
       },
     });
     await Promise.all([approvals.ready, resolved.ready]);
     check();
 
+    const sameRequest = (a, b) =>
+      a?.id === b.id &&
+      a.method === b.method &&
+      JSON.stringify(a.params) === JSON.stringify(b.params);
+    const replyAsync = async (pending, response) => {
+      const id = pending.conversationId;
+      const state = asyncQuestions.get(id);
+      if (!sameRequest(state?.request, pending)) throw Error("request_stale");
+      const [turn, latest] = await Promise.all([
+        remote.getTurn(id, state.entityKey),
+        remote.getLatestTurnId(id),
+      ]);
+      check();
+      if (
+        asyncQuestions.get(id) !== state ||
+        latest !== state.turnId ||
+        !sameRequest(readAsyncRequest(id, state, turn), pending)
+      ) {
+        if (asyncQuestions.get(id) === state) {
+          asyncQuestions.delete(id);
+          publish(id);
+        }
+        throw Error("request_stale");
+      }
+      const replies = pending.params.questions.map(({ id: key, question }) => ({
+        questionItemId: key,
+        question,
+        answer: response.answers[key].answers[0],
+      }));
+      const json = JSON.stringify(replies).replace(
+        /[<>&]/g,
+        (char) => "\\u" + char.charCodeAt(0).toString(16).padStart(4, "0"),
+      );
+      // One native follow-up for the entire form. The Desktop coordinator
+      // decides whether to steer a running turn or continue a completed one.
+      await remote.sendFollowUpMessage(id, {
+        prompt:
+          "<send_user_message_question_reply>\n" +
+          json +
+          "\n</send_user_message_question_reply>",
+        turnTrigger: "send_user_message_async_question",
+        serializeDelivery: true,
+      });
+      for (const reply of replies) state.sent.add(reply.questionItemId);
+      const current = asyncQuestions.get(id);
+      if (current?.sent === state.sent) {
+        current.request = null;
+        if (current !== state && !current.loading) void hydrate(id, current);
+      }
+    };
     const reply = async (pending, message) => {
       check();
       const id = pending.id,
         threadId = pending.conversationId;
       if (
-        !Number.isSafeInteger(id) ||
+        !(Number.isSafeInteger(id) || typeof id === "string") ||
         !threadId ||
         message.requestId !== id ||
         message.conversationId !== threadId
       )
-        throw Error("Desktop approval identity mismatch");
+        throw Error("Desktop request identity mismatch");
+      if (pending.method === inputMethod && pending.params?.async === true)
+        return replyAsync(pending, message.response);
+      if (pending.method === inputMethod) {
+        const current = await remote.getConversation(threadId);
+        check();
+        if (
+          !current?.requests?.some((entry) => sameRequest(entry, pending)) ||
+          !conversations
+            .get(threadId)
+            ?.requests?.some((entry) => sameRequest(entry, pending))
+        ) {
+          throw Error("request_stale");
+        }
+      }
       const methods = {
+        [inputMethod]: ["replyWithUserInputResponse", message.response],
         "item/commandExecution/requestApproval": [
           "replyWithCommandExecutionApprovalDecision",
           message.decision,
@@ -305,7 +562,12 @@ export async function installServiceManager(
       await remote[entry[0]](threadId, id, entry[1]);
       const value = conversations.get(threadId);
       if (value && Array.isArray(value.requests))
-        value.requests = value.requests.filter((request) => request.id !== id);
+        conversations.set(threadId, {
+          ...value,
+          requests: value.requests.filter(
+            (request) => !sameRequest(request, pending),
+          ),
+        });
     };
     const facade = {
       __codexPhoneOwned: true,
@@ -313,7 +575,7 @@ export async function installServiceManager(
         return disposed;
       },
       getHostId: () => "local",
-      getConversation: (id) => conversations.get(id) ?? null,
+      getConversation,
       getRecentConversations: () =>
         [...conversations.keys()].map((id) => ({ id })),
       isConversationStreaming: (id) =>
@@ -332,7 +594,11 @@ export async function installServiceManager(
         const subscription = subscribe({
           type: "notification",
           methods,
-          listener,
+          listener(event) {
+            if (event?.method === "serverRequest/resolved")
+              cancelReads(event.params);
+            listener(event);
+          },
         });
         return () => {
           notifications.delete(entry);

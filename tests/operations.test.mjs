@@ -5,6 +5,34 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { OperationJournal } from "../src/operations.mjs";
 import { saveJSON } from "../src/state.mjs";
+test("inbox replays require a fresh user action after uncertainty and stop after success", async () => {
+  const j = new OperationJournal({ schema: 1, operations: [] });
+  const params = {
+    threadId: "thread",
+    result: { answers: { q: { answers: ["secret-draft"] } } },
+  };
+  const options = { requestId: "inbox-test" };
+  let attempts = 0;
+  const dispatch = async () => {
+    if (++attempts === 1)
+      throw Object.assign(Error("timeout"), { outcomeUnknown: true });
+    return {};
+  };
+  await assert.rejects(j.respond(params, dispatch, options), /timeout/);
+  assert.equal(j.list().length, 1);
+  await assert.rejects(j.respond(params, dispatch, options), {
+    code: "operation_outcome_unknown",
+  });
+  assert.equal(attempts, 1);
+  await j.respond(params, dispatch, { ...options, retry: true });
+  assert.equal(j.list().length, 0);
+  await assert.rejects(
+    j.respond(params, dispatch, { ...options, retry: true }),
+    { code: "operation_already_completed" },
+  );
+  assert.equal(attempts, 2);
+  assert(!JSON.stringify(j.data).includes("secret-draft"));
+});
 test("operation metadata survives restart, never replays unknown writes and contains no prompt", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "codex-phone-operation-"));
   t.after(() => rm(dir, { recursive: true, force: true }));

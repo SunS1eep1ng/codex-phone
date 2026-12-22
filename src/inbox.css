@@ -1,0 +1,369 @@
+/* Keep a route to questions even on tablets, landscape and composer-less pages. */
+.cp-inbox,
+.cp-inbox-banner {
+  --reply-accent: #08705a;
+  --reply-bg: #e7f6ef;
+  --reply-warning: #8d4b07;
+  --reply-notice: #fff3df;
+}
+:root.dark :is(.cp-inbox, .cp-inbox-banner) {
+  --reply-accent: #7be3bd;
+  --reply-bg: #123a32;
+  --reply-warning: #ffcb81;
+  --reply-notice: #422f1d;
+}
+@media (min-width: 768px) {
+  .cp-inbox,
+  .cp-inbox-banner {
+    --cp-page: #fff;
+    --cp-ink: #202123;
+    --cp-muted: #63666b;
+    --cp-tint: #f3f3f4;
+    --cp-edge: #e4e4e5;
+    --cp-active: #141516;
+    --cp-inverse: #fff;
+    --cp-pad: 24px;
+  }
+  :root.dark :is(.cp-inbox, .cp-inbox-banner) {
+    --cp-page: #171819;
+    --cp-ink: #f1f1f2;
+    --cp-muted: #b9babd;
+    --cp-tint: #2c2d2f;
+    --cp-edge: #393a3d;
+    --cp-active: #f8f8f8;
+    --cp-inverse: #171819;
+  }
+}
+.cp-inbox .cp-pulse-icon,
+.cp-inbox-banner .cp-pulse-icon {
+  display: block;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+:root button.cp-inbox-banner {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  min-height: 42px;
+  padding: 8px var(--cp-pad);
+  border: 0;
+  background: var(--reply-bg);
+  color: var(--reply-accent);
+  font:
+    14px/1.4 system-ui,
+    sans-serif;
+  cursor: pointer;
+}
+:root body > button.cp-inbox-banner {
+  position: fixed;
+  top: calc(56px + env(safe-area-inset-top));
+  right: 12px;
+  z-index: 9990;
+  max-width: min(460px, calc(100% - 24px));
+  border-radius: 18px;
+  box-shadow: 0 4px 16px #0002;
+}
+.cp-inbox-banner strong {
+  flex: none;
+  font-weight: 650;
+}
+.cp-inbox-banner span,
+.cp-inbox-meta span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+.cp-inbox-banner .cp-pulse-icon {
+  width: 15px;
+  height: 15px;
+}
+:root dialog.cp-inbox[open] {
+  display: flex;
+  flex-direction: column;
+  inset: 0;
+  position: fixed;
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  margin: 0;
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  overflow: hidden;
+  overscroll-behavior: none;
+  box-sizing: border-box;
+  color: var(--cp-ink);
+  background: var(--cp-page);
+  text-align: left;
+  font:
+    15px/1.55 system-ui,
+    "Noto Sans CJK SC",
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.cp-inbox::backdrop {
+  background: #0006;
+}
+@media (min-width: 768px) and (min-height: 560px) {
+  :root dialog.cp-inbox[open] {
+    width: 560px;
+    height: min(780px, 90vh);
+    border-radius: 22px;
+    margin: auto;
+  }
+}
+.cp-inbox * {
+  box-sizing: border-box;
+  min-width: 0;
+}
+.cp-inbox [hidden],
+.cp-inbox .cp-inbox-actions:empty {
+  display: none !important;
+}
+.cp-inbox button {
+  cursor: pointer;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  text-align: inherit;
+}
+.cp-inbox button:active {
+  background: var(--cp-tint);
+}
+.cp-inbox button:disabled {
+  opacity: 0.52;
+  cursor: default;
+}
+.cp-inbox button:focus-visible,
+.cp-inbox :is(input, textarea):focus {
+  outline: 2px solid var(--reply-accent);
+  outline-offset: 2px;
+}
+.cp-inbox .cp-inbox-top {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--cp-edge);
+}
+.cp-inbox-top h2 {
+  flex: 1;
+  margin: 0 4px;
+  font-size: 18px;
+  line-height: 1.3;
+  font-weight: 650;
+}
+.cp-inbox-top button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+.cp-inbox-notice {
+  flex: none;
+  padding: 10px var(--cp-pad);
+  font-size: 14px;
+  color: var(--reply-warning);
+  background: var(--reply-notice);
+}
+.cp-inbox .cp-inbox-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 var(--cp-pad) 24px;
+}
+.cp-inbox button.cp-inbox-row {
+  display: grid;
+  width: 100%;
+  padding: 18px 0;
+  grid-template-columns: minmax(0, 1fr) 18px;
+  column-gap: 10px;
+  row-gap: 7px;
+  border-bottom: 1px solid var(--cp-edge);
+}
+.cp-inbox-row .cp-pulse-icon {
+  grid-area: 1/2/3/3;
+  width: 16px;
+  height: 16px;
+  align-self: center;
+  color: var(--cp-muted);
+}
+.cp-inbox-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--cp-muted);
+  font-size: 13px;
+}
+.cp-inbox-meta strong {
+  font-weight: 600;
+  color: var(--reply-accent);
+  flex: none;
+}
+.cp-inbox-preview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 16px;
+  line-height: 1.5;
+  font-weight: 550;
+}
+.cp-inbox .cp-inbox-empty {
+  padding: 20vh 12px 24px;
+  text-align: center;
+  color: var(--cp-muted);
+}
+.cp-inbox button.cp-inbox-thread {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 0;
+  color: var(--cp-muted);
+  font-size: 14px;
+}
+.cp-inbox-thread .cp-pulse-icon {
+  height: 14px;
+  width: 14px;
+}
+.cp-inbox p {
+  margin: 10px 0 16px;
+  white-space: pre-wrap;
+  font-size: 16px;
+}
+.cp-inbox pre {
+  margin: 6px 0 18px;
+  padding: 14px;
+  background: var(--cp-tint);
+  color: var(--cp-ink);
+  font:
+    14px/1.55 ui-monospace,
+    monospace;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  border-radius: 12px;
+  direction: ltr;
+}
+.cp-inbox .cp-inbox-question {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin: 6px 0 24px;
+  padding: 0;
+  border: 0;
+  scroll-margin: 16px;
+}
+.cp-inbox-question legend {
+  width: 100%;
+  padding: 0 0 14px;
+  font-size: 18px;
+  line-height: 1.5;
+  font-weight: 600;
+  white-space: pre-wrap;
+}
+.cp-inbox .cp-inbox-label {
+  display: block;
+  margin: 0 0 5px;
+  font-size: 13px;
+  line-height: 1.4;
+  font-weight: 550;
+  color: var(--cp-muted);
+}
+.cp-inbox .cp-inbox-choice,
+.cp-inbox .cp-inbox-answer {
+  display: block;
+  width: 100%;
+  color: var(--cp-ink);
+  background: transparent;
+  border: 1px solid var(--cp-edge);
+  padding: 13px 14px;
+  border-radius: 15px;
+  font: inherit;
+  font-size: 16px;
+}
+.cp-inbox .cp-inbox-answer {
+  resize: vertical;
+  min-height: 48px;
+  caret-color: var(--reply-accent);
+}
+.cp-inbox .cp-inbox-choice {
+  position: relative;
+  padding-left: 45px;
+}
+.cp-inbox-choice::before {
+  content: "";
+  position: absolute;
+  left: 15px;
+  top: 17px;
+  width: 17px;
+  height: 17px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--cp-muted);
+  border-radius: 50%;
+}
+.cp-inbox-choice strong {
+  display: block;
+  font-weight: 550;
+}
+.cp-inbox-choice span {
+  display: block;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--cp-muted);
+  margin-top: 4px;
+}
+.cp-inbox .cp-inbox-choice[aria-pressed="true"] {
+  border-color: var(--reply-accent);
+  background: var(--reply-bg);
+}
+.cp-inbox-choice[aria-pressed="true"]::before {
+  border: 5px solid var(--reply-accent);
+}
+.cp-inbox .cp-inbox-actions {
+  flex: none;
+  display: flex;
+  gap: 12px;
+  padding: 12px var(--cp-pad);
+  border-top: 1px solid var(--cp-edge);
+}
+.cp-inbox-actions button,
+.cp-inbox button.cp-inbox-check {
+  flex: 1;
+  border-radius: 25px;
+  padding: 10px 15px;
+  min-height: 48px;
+  background: var(--cp-tint);
+  font-weight: 600;
+  text-align: center;
+}
+.cp-inbox-actions button.cp-inbox-primary {
+  background: var(--cp-active);
+  color: var(--cp-inverse);
+}
+@media (max-height: 440px) {
+  .cp-inbox .cp-inbox-top,
+  .cp-inbox .cp-inbox-actions {
+    padding-block: 4px;
+  }
+  .cp-inbox-actions button {
+    min-height: 42px;
+    padding-block: 6px;
+  }
+}

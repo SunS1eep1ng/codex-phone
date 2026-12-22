@@ -355,8 +355,10 @@ export class NativeDriver extends EventEmitter {
       ]);
     }
   }
-  async rpc(method, params) {
+  async rpc(method, params, { expectedEpoch } = {}) {
     await this.connect();
+    if (expectedEpoch !== undefined && this.epoch !== expectedEpoch)
+      throw new PhoneError("request_stale");
     const client = this.client,
       epoch = this.epoch,
       adapterNamespace = this.clientNamespace || namespace;
