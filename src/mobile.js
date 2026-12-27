@@ -14,6 +14,38 @@
   }
   const label = (chinese, english) =>
     document.documentElement.lang.startsWith("zh") ? chinese : english;
+  let fileFeedback;
+  let fileFeedbackTimer;
+  function showFileFeedback(count) {
+    if (!document.body || count <= 0) return;
+    if (!fileFeedback) {
+      fileFeedback = document.createElement("div");
+      fileFeedback.id = "codex-phone-file-feedback";
+      fileFeedback.className = "cp-file-feedback";
+      fileFeedback.setAttribute("role", "status");
+      fileFeedback.setAttribute("aria-live", "polite");
+      document.body.append(fileFeedback);
+    }
+    fileFeedback.textContent = label(
+      `已选择 ${count} 个附件`,
+      `${count} attachment${count === 1 ? "" : "s"} selected`,
+    );
+    fileFeedback.hidden = false;
+    clearTimeout(fileFeedbackTimer);
+    fileFeedbackTimer = setTimeout(() => {
+      fileFeedback.hidden = true;
+    }, 2400);
+  }
+  document.addEventListener(
+    "change",
+    (event) => {
+      const input = event.target;
+      if (!input?.matches?.('input[type="file"]')) return;
+      const count = input.files?.length ?? 0;
+      if (count > 0) showFileFeedback(count);
+    },
+    true,
+  );
   const home = /^#\/device\/[A-Za-z0-9._:-]+$/.test(location.hash);
   let opening = narrow.matches && home;
   const stopOpening = () => {

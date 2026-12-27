@@ -1077,8 +1077,14 @@ public class MainActivity extends Activity {
       else if (result == RESULT_FIRST_USER) unavailable();
     }
     if (request == FILE_REQUEST && fileChooser != null) {
-      fileChooser.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
+      Uri[] selected = WebChromeClient.FileChooserParams.parseResult(result, data);
+      fileChooser.onReceiveValue(selected);
       fileChooser = null;
+      if (selected != null && selected.length > 0)
+        toast(
+            t(
+                "已选择 " + selected.length + " 个附件",
+                selected.length + " attachment" + (selected.length == 1 ? "" : "s") + " selected"));
     }
   }
 

@@ -130,6 +130,7 @@
     "tests/inbox-gateway.test.mjs",
     "tests/live.test.mjs",
     "tests/live-ui.test.mjs",
+    "tests/mobile-ui.test.mjs",
     "tests/native-bootstrap.test.mjs",
     "tests/native-lifecycle.test.mjs",
     "tests/onboarding.test.mjs",
