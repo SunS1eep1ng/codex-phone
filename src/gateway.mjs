@@ -58,6 +58,7 @@ function installJsonCompression(req, res) {
     statusCode = 200,
     headArgs = null,
     declaredContentType = "",
+    declaredContentEncoding = "",
     bypass = false;
   const headerValue = (headers, name) => {
     if (Array.isArray(headers)) {
@@ -76,6 +77,8 @@ function installJsonCompression(req, res) {
   };
   const contentType = () =>
     String(declaredContentType || res.getHeader("content-type") || "").toLowerCase();
+  const hasContentEncoding = () =>
+    Boolean(declaredContentEncoding || res.hasHeader("content-encoding"));
   const streaming = () => contentType().includes("text/event-stream");
   const flush = () => {
     if (bypass) return;
@@ -90,7 +93,9 @@ function installJsonCompression(req, res) {
     const headers = args.at(-1);
     const fromArgs = headerValue(headers, "content-type");
     if (fromArgs) declaredContentType = fromArgs;
-    if (statusCode !== 200 || streaming() || res.hasHeader("content-encoding")) {
+    const encoding = headerValue(headers, "content-encoding");
+    if (encoding) declaredContentEncoding = encoding;
+    if (statusCode !== 200 || streaming() || hasContentEncoding()) {
       flush();
       return res;
     }
@@ -103,7 +108,7 @@ function installJsonCompression(req, res) {
   };
   res.write = (chunk, encoding, callback) => {
     if (bypass) return write(chunk, encoding, callback);
-    if (statusCode !== 200 || streaming() || res.hasHeader("content-encoding")) {
+    if (statusCode !== 200 || streaming() || hasContentEncoding()) {
       flush();
       return write(chunk, encoding, callback);
     }
@@ -131,7 +136,7 @@ function installJsonCompression(req, res) {
     const eligible =
       statusCode === 200 &&
       !streaming() &&
-      !res.hasHeader("content-encoding") &&
+      !hasContentEncoding() &&
       /^application\/json(?:\s*;|$)/i.test(contentType()) &&
       body.length > JSON_COMPRESSION_THRESHOLD;
     if (eligible) {
@@ -199,7 +204,15 @@ export async function bodyText(req, limit = 16384) {
   return Buffer.concat(chunks).toString();
 }
 export async function bodyJSON(req, limit = 16384) {
-  return JSON.parse((await bodyText(req, limit)) || "{}");
+  const text = await bodyText(req, limit);
+  try {
+    return JSON.parse(text || "{}");
+  } catch {
+    throw Object.assign(Error("invalid_json"), {
+      code: "invalid_json",
+      status: 400,
+    });
+  }
 }
 export function listen(server, port) {
   return new Promise((resolve, reject) => {
@@ -651,8 +664,15 @@ export function createGateway({
           1,
           Math.min(50, Number(url.searchParams.get("limit")) || 10),
         );
+        const indexed = before
+          ? compact
+            ? images.cursorIndex(threadId, before, phone.phoneId)
+            : pages.cursorIndex(threadId, before, phone.phoneId)
+          : undefined;
         const index = before
-          ? turns.findIndex((t) => t.id === before)
+          ? indexed === undefined
+            ? turns.findIndex((t) => t.id === before)
+            : indexed
           : turns.length;
         if (index < 0)
           return json(res, 409, {

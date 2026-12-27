@@ -17,28 +17,25 @@
     entries.set(key, value);
     while (entries.size > maxEntries) entries.delete(entries.keys().next().value);
   };
-  const hash = async (value) => {
+  const cacheTurn = async (turn) => {
     if (!window.crypto?.subtle || typeof TextEncoder !== "function") return null;
-    const bytes = new TextEncoder().encode(JSON.stringify(value));
-    const digest = await window.crypto.subtle.digest("SHA-256", bytes);
-    return [...new Uint8Array(digest)]
+    const bytes = new TextEncoder().encode(JSON.stringify(turn));
+    const buffer = await window.crypto.subtle.digest("SHA-256", bytes);
+    const digest = [...new Uint8Array(buffer)]
       .map((byte) => byte.toString(16).padStart(2, "0"))
       .join("");
+    return { id: turn.id, digest, turn };
   };
   const deviceId = () => {
     try {
-      const stored = window.localStorage?.getItem("codexapp.activeDeviceId");
-      if (validId(stored)) return stored;
+      const parts = (window.location?.hash || "").split("?")[0].split("/");
+      const id =
+        parts[1] === "device"
+          ? decodeURIComponent(parts[2] || "")
+          : window.localStorage?.getItem("codexapp.activeDeviceId");
+      return validId(id) && /^[a-z0-9]/i.test(id) ? id : "";
     } catch {
-      /* Storage is optional in a WebView. */
-    }
-    const match = String(window.location?.hash || "").match(
-      /^#\/device\/([^/?#]+)/,
-    );
-    try {
-      const decoded = match && decodeURIComponent(match[1]);
-      return validId(decoded) ? decoded : "";
-    } catch {
+      // A malformed route or unavailable storage leaves the original RPC intact.
       return "";
     }
   };
@@ -48,16 +45,21 @@
       if (request.method.toUpperCase() !== "POST") return null;
       const url = new URL(request.url, window.location?.href || location.href);
       if (url.pathname !== "/codex-api/rpc") return null;
+      // Capture the route before reading the body yields to a device switch.
+      const device = deviceId();
+      if (!device) return null;
       const body = JSON.parse(await request.clone().text());
       if (!["thread/read", "thread/resume"].includes(body?.method)) return null;
+      if (body.deviceId !== undefined && body.deviceId !== device) return null;
       const threadId = body?.params?.threadId;
       if (!validId(threadId)) return null;
-      return { request, body, threadId };
+      const key = JSON.stringify([device, threadId]);
+      return { request, device, threadId, key };
     } catch {
       return null;
     }
   };
-  const remember = async (threadId, response) => {
+  const remember = async ({ key, threadId }, response) => {
     if (!response?.ok) return;
     try {
       const body = await response.clone().json();
@@ -66,12 +68,11 @@
       if (thread?.id !== threadId || !Array.isArray(thread.turns)) return;
       const turns = [];
       for (const turn of thread.turns) {
-        const digest = await hash(turn);
-        if (!digest) return;
-        turns.push({ id: turn?.id, digest, turn });
+        const item = await cacheTurn(turn);
+        if (!item) return;
+        turns.push(item);
       }
-      touch(threadId, {
-        result,
+      touch(key, {
         start: Number.isSafeInteger(result.threadTurnStartIndex)
           ? result.threadTurnStartIndex
           : 0,
@@ -81,12 +82,12 @@
       /* A non-JSON or malformed response remains an ordinary fetch result. */
     }
   };
-  const fallback = async (input, init, info = null) => {
+  const fallback = async (input, init, info) => {
     const response = await originalFetch(input, init);
-    if (info) await remember(info.threadId, response);
+    if (!disabled) await remember(info, response);
     return response;
   };
-  const merge = (entry, payload) => {
+  const merge = async (entry, payload) => {
     const result = payload?.result;
     const thread = result?.thread;
     const ids = payload?.windowTurnIds;
@@ -102,26 +103,28 @@
     const changedByIndex = new Map(
       changed.map((item) => [item?.index, item?.turn]),
     );
-    const oldById = new Map(entry.turns.map((item) => [item.id, item.turn]));
-    const turns = [];
-    for (let index = 0; index < ids.length; index++) {
-      const id = ids[index];
-      const turn = changedByIndex.has(index)
-        ? changedByIndex.get(index)
-        : oldById.get(id);
-      if (!turn || turn.id !== id) return null;
-      turns.push(turn);
-    }
+    const oldById = new Map(entry.turns.map((item) => [item.id, item]));
+    const turns = await Promise.all(
+      ids.map((id, index) => {
+        // Only an omitted turn is unchanged. Edits can keep the same ID.
+        if (!changedByIndex.has(index)) return oldById.get(id);
+        const turn = changedByIndex.get(index);
+        return turn && turn.id === id ? cacheTurn(turn) : null;
+      }),
+    );
+    if (turns.some((item) => !item)) return null;
     return {
-      ...result,
-      thread: { ...thread, turns },
-      threadTurnStartIndex: payload.threadTurnStartIndex,
+      turns,
+      result: {
+        ...result,
+        thread: { ...thread, turns: turns.map((item) => item.turn) },
+        threadTurnStartIndex: payload.threadTurnStartIndex,
+      },
     };
   };
   const diff = async (info, entry) => {
-    const id = deviceId();
-    if (!id || !entry.turns.length) return null;
-    const turns = entry.turns.map(({ id: turnId, digest }) => ({ id: turnId, digest }));
+    if (!entry.turns.length) return null;
+    const turns = entry.turns.map(({ id, digest }) => ({ id, digest }));
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     const abort = () => controller.abort();
@@ -132,7 +135,7 @@
         credentials: info.request.credentials || "same-origin",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          deviceId: id,
+          deviceId: info.device,
           threadId: info.threadId,
           baseTurnStartIndex: entry.start,
           turns,
@@ -145,19 +148,16 @@
       }
       if (!response.ok) return null;
       const payload = await response.json();
-      const result = merge(entry, payload);
-      if (!result) return null;
-      touch(info.threadId, {
-        result,
-        start: result.threadTurnStartIndex || 0,
-        turns: await Promise.all(
-          result.thread.turns.map(async (turn) => ({
-            id: turn.id,
-            digest: await hash(turn),
-            turn,
-          })),
-        ),
-      });
+      if (
+        (payload.deviceId !== undefined && payload.deviceId !== info.device) ||
+        (payload.threadId !== undefined && payload.threadId !== info.threadId) ||
+        payload.result?.thread?.id !== info.threadId
+      )
+        return null;
+      const merged = await merge(entry, payload);
+      if (!merged) return null;
+      const { result } = merged;
+      touch(info.key, { start: result.threadTurnStartIndex, turns: merged.turns });
       return new Response(JSON.stringify({ result }), {
         status: 200,
         headers: { "content-type": "application/json; charset=utf-8" },
@@ -171,9 +171,8 @@
   };
   window.fetch = async function patchedThreadFetch(input, init) {
     const info = await rpcRequest(input, init);
-    if (!info) return originalFetch(input, init);
-    if (disabled) return fallback(input, init, info);
-    const entry = entries.get(info.threadId);
+    if (!info || disabled) return originalFetch(input, init);
+    const entry = entries.get(info.key);
     if (!entry) return fallback(input, init, info);
     const response = await diff(info, entry);
     return response || fallback(input, init, info);

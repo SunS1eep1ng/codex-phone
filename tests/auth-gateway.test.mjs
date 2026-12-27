@@ -150,3 +150,22 @@ test("Host rewriting cannot bypass HTTP or WS; revocation closes existing WS", a
     /401/,
   );
 });
+
+test("malformed JSON bodies return a bounded client error", async (t) => {
+  const a = auth();
+  const g = createGateway({
+    config,
+    auth: a,
+    upstream: { attachWebSocket() {}, app() {} },
+    health: async () => ({ ok: true }),
+  });
+  const port = await listen(g.server, 0);
+  t.after(() => g.close());
+  const response = await fetch(`http://127.0.0.1:${port}/phone-api/pair`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{",
+  });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "invalid_json" });
+});

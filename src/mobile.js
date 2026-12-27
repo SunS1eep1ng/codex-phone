@@ -14,10 +14,55 @@
   }
   const label = (chinese, english) =>
     document.documentElement.lang.startsWith("zh") ? chinese : english;
+  // A few pinned template labels bypass upstream's translation table and stay
+  // English in Chinese UI. Translate those text nodes and tooltips in place.
+  const uiText = new Map([
+    ["Automations", "自动化"],
+    ["Scheduled work", "定时任务"],
+    ["Add automation…", "添加自动化…"],
+    ["Add automation", "添加自动化"],
+    ["Manage automations…", "管理自动化…"],
+    ["Edit automation", "编辑自动化"],
+    ["Browse files", "浏览文件"],
+    ["Export Project", "导出项目"],
+    ["Copy path", "复制路径"],
+    ["Copy chat", "复制聊天"],
+    ["Open this chat before copying", "先打开此聊天再复制"],
+    ["Create chat fork", "创建聊天分支"],
+    ["Pin thread", "固定会话"],
+    ["Unpin thread", "取消固定会话"],
+  ]);
+  function translateText(value) {
+    if (typeof value !== "string") return value;
+    const trimmed = value.trim();
+    const replacement = uiText.get(trimmed);
+    if (!replacement) return value;
+    const start = value.indexOf(trimmed);
+    return value.slice(0, start) + replacement + value.slice(start + trimmed.length);
+  }
+  function translateNode(node) {
+    if (!node) return;
+    if (node.nodeType === 3) {
+      if (!document.documentElement.lang.startsWith("zh")) return;
+      const next = translateText(node.nodeValue || "");
+      if (next !== node.nodeValue) node.nodeValue = next;
+      return;
+    }
+    if (node.nodeType !== 1) return;
+    if (document.documentElement.lang.startsWith("zh")) {
+      for (const name of ["title", "aria-label"]) {
+        const current = node.getAttribute?.(name);
+        if (!current) continue;
+        const next = translateText(current);
+        if (next !== current) node.setAttribute(name, next);
+      }
+    }
+    for (const child of node.childNodes || []) translateNode(child);
+  }
   let fileFeedback;
   let fileFeedbackTimer;
-  function showFileFeedback(count) {
-    if (!document.body || count <= 0) return;
+  function showFileFeedback(message, duration = 2400) {
+    if (!document.body) return;
     if (!fileFeedback) {
       fileFeedback = document.createElement("div");
       fileFeedback.id = "codex-phone-file-feedback";
@@ -26,26 +71,64 @@
       fileFeedback.setAttribute("aria-live", "polite");
       document.body.append(fileFeedback);
     }
-    fileFeedback.textContent = label(
-      `已选择 ${count} 个附件`,
-      `${count} attachment${count === 1 ? "" : "s"} selected`,
-    );
+    fileFeedback.textContent = message;
     fileFeedback.hidden = false;
     clearTimeout(fileFeedbackTimer);
     fileFeedbackTimer = setTimeout(() => {
       fileFeedback.hidden = true;
-    }, 2400);
+    }, duration);
   }
+  const selections = new WeakMap();
   document.addEventListener(
     "change",
     (event) => {
       const input = event.target;
       if (!input?.matches?.('input[type="file"]')) return;
       const count = input.files?.length ?? 0;
-      if (count > 0) showFileFeedback(count);
+      if (!count) return;
+      const selection = { route: location.hash, failed: 0 };
+      for (const file of input.files) selections.set(file, selection);
+      showFileFeedback(
+        label(
+          `已选择 ${count} 个附件`,
+          `${count} attachment${count === 1 ? "" : "s"} selected`,
+        ),
+      );
     },
     true,
   );
+  // The pinned composer counts failed uploads but never renders that count.
+  // Observe only picked files and leave the original response for the composer.
+  async function checkUpload(request, selection) {
+    try {
+      const result = await request.then((response) =>
+        response.ok ? response.clone().json() : null,
+      );
+      if (result?.path) return;
+    } catch {
+      // A network error, timeout or invalid response also leaves no preview.
+    }
+    if (location.hash !== selection.route) return;
+    const count = ++selection.failed;
+    showFileFeedback(
+      label(
+        `有 ${count} 个附件上传失败，请重新选择`,
+        `${count} attachment${count === 1 ? "" : "s"} failed to upload. Select again.`,
+      ),
+      6000,
+    );
+  }
+  const originalFetch = window.fetch?.bind(window);
+  if (originalFetch) {
+    window.fetch = (url, init) => {
+      const request = originalFetch(url, init);
+      if (url === "/codex-api/upload-file" && init?.method === "POST") {
+        const selection = selections.get(init.body?.get?.("file"));
+        if (selection) void checkUpload(request, selection);
+      }
+      return request;
+    };
+  }
   const home = /^#\/device\/[A-Za-z0-9._:-]+$/.test(location.hash);
   let opening = narrow.matches && home;
   const stopOpening = () => {
@@ -193,6 +276,7 @@
   const targets =
     ".message-code-block, .diff-viewer-meta, .jump-to-latest-button";
   const scan = (node) => {
+    translateNode(node);
     if (node.nodeType !== 1) return;
     if (node.matches(targets)) enhance(node);
     else if (node.matches(".message-code-pre, .message-code-pre code")) {

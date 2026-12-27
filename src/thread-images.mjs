@@ -109,13 +109,15 @@ export function createThreadImages(deviceId, readThread) {
         turns,
         // Keep cursor membership separate from the compact rows. This avoids
         // rescanning every retained turn for each gallery page request.
-        turnIds: new Set(
-          turns
-            .map((turn) => turn?.id)
-            .filter((id) => typeof id === "string"),
-        ),
+        turnIndex: new Map(),
         until: Date.now() + 60000,
       };
+      for (const [index, turn] of turns.entries()) {
+        const id = turn?.id;
+        if (typeof id === "string" && !record.turnIndex.has(id))
+          record.turnIndex.set(id, index);
+      }
+      record.turnIds = record.turnIndex;
       scans.set(key, record);
       if (scans.size > 4) scans.delete(scans.keys().next().value);
       setTimeout(() => {
@@ -123,6 +125,11 @@ export function createThreadImages(deviceId, readThread) {
       }, 60000).unref();
     }
     return turns;
+  }
+  function cursorIndex(threadId, before, phoneId) {
+    const record = scans.get(JSON.stringify([phoneId, threadId]));
+    if (!record || record.until <= Date.now() || !record.turnIndex) return;
+    return record.turnIndex.has(before) ? record.turnIndex.get(before) : -1;
   }
   function remember(thread) {
     if (!thread?.id || !Array.isArray(thread.turns)) return;
@@ -214,5 +221,5 @@ export function createThreadImages(deviceId, readThread) {
       await file?.close().catch(() => {});
     }
   }
-  return { remember, serve, gallery };
+  return { remember, serve, gallery, cursorIndex };
 }

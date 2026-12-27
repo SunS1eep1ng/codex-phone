@@ -93,11 +93,13 @@ export function createHistoryPages(readThread, events) {
           // Cursor membership is checked on every page request. Keep an index
           // alongside the snapshot so that a page hit stays O(1) for long
           // histories and malformed/duplicate ids remain harmless.
-          entry.turnIds = new Set(
-            result.thread.turns
-              .map((turn) => turn?.id)
-              .filter((id) => typeof id === "string"),
-          );
+          entry.turnIndex = new Map();
+          for (const [index, turn] of result.thread.turns.entries()) {
+            const id = turn?.id;
+            if (typeof id === "string" && !entry.turnIndex.has(id))
+              entry.turnIndex.set(id, index);
+          }
+          entry.turnIds = entry.turnIndex;
           entry.until = Date.now() + ttl;
           entry.timer = setTimeout(() => drop(key), ttl).unref();
         }
@@ -105,6 +107,14 @@ export function createHistoryPages(readThread, events) {
       } finally {
         if (!entry.result && snapshots.get(key) === entry) drop(key);
       }
+    },
+    cursorIndex(threadId, beforeTurnId, phoneId) {
+      const key = JSON.stringify([phoneId, threadId]);
+      const entry = snapshots.get(key);
+      if (!entry || entry.until <= Date.now() || !entry.turnIndex) return;
+      return entry.turnIndex.has(beforeTurnId)
+        ? entry.turnIndex.get(beforeTurnId)
+        : -1;
     },
     revoke(phoneId) {
       for (const [key, entry] of snapshots)

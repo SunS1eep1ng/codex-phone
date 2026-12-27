@@ -37,7 +37,7 @@ class Element {
   }
 }
 
-function fixture() {
+function fixture(fetch) {
   const listeners = new Map();
   const notices = [];
   const document = {
@@ -59,6 +59,7 @@ function fixture() {
   const window = {
     codexPhoneMobile: false,
     addEventListener() {},
+    fetch,
   };
   const context = {
     window,
@@ -71,12 +72,14 @@ function fixture() {
       observe() {}
       disconnect() {}
     },
-    setTimeout,
+    setTimeout: (...args) => setTimeout(...args).unref(),
     clearTimeout,
   };
   vm.runInNewContext(source, context);
   return {
     notices,
+    window,
+    location: context.location,
     change(target) {
       let prevented = false;
       const event = {
@@ -109,4 +112,53 @@ test("cancelled file selection stays silent", () => {
   input.files = [];
   ui.change(input);
   assert.equal(ui.notices.length, 0);
+});
+
+function selectPhotos(ui, ...names) {
+  const input = new Element("input");
+  input.files = names.map(
+    (name) => new File(["photo"], name, { type: "image/png" }),
+  );
+  ui.change(input);
+  return input.files.map((file) => {
+    const body = new FormData();
+    body.append("file", file);
+    return { method: "POST", body };
+  });
+}
+
+test("only failed photos in a selection show a retry notice, preserving upload responses", async () => {
+  const results = [
+    Response.json({ path: "photo.png" }),
+    new Response(null, { status: 413 }),
+    Response.json({}),
+  ];
+  const ui = fixture(async () => results.shift());
+  const photos = selectPhotos(ui, "ok.png", "large.png", "missing-path.png");
+  const [ok, rejected, missing] = await Promise.all(
+    photos.map((init) => ui.window.fetch("/codex-api/upload-file", init)),
+  );
+  assert.deepEqual(await ok.json(), { path: "photo.png" });
+  assert.equal(rejected.status, 413);
+  assert.deepEqual(await missing.json(), {});
+  await new Promise(setImmediate);
+  assert.equal(ui.notices.length, 1);
+  assert.equal(ui.notices[0].textContent, "有 2 个附件上传失败，请重新选择");
+});
+
+test("failed uploads keep the original network error and never report on a different thread", async () => {
+  const error = new Error("offline");
+  const ui = fixture(async () => {
+    throw error;
+  });
+  const [photo] = selectPhotos(ui, "one.png");
+  await assert.rejects(ui.window.fetch("/codex-api/rpc", photo), error);
+  assert.equal(ui.notices[0].textContent, "已选择 1 个附件");
+  await assert.rejects(ui.window.fetch("/codex-api/upload-file", photo), error);
+  assert.equal(ui.notices[0].textContent, "有 1 个附件上传失败，请重新选择");
+  const [next] = selectPhotos(ui, "next.png");
+  const pending = ui.window.fetch("/codex-api/upload-file", next);
+  ui.location.hash = "#/device/desk/thread/other";
+  await assert.rejects(pending, error);
+  assert.equal(ui.notices[0].textContent, "已选择 1 个附件");
 });
