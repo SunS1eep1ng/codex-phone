@@ -46,6 +46,28 @@ test("overlapping gallery and thumbnail reads share a native snapshot, and failu
   assert.equal(calls.length, 4, "a later open always reads fresh history");
 });
 
+test("gallery cursor hits use the retained index without rescanning rows", async () => {
+  let calls = 0;
+  const images = createThreadImages("pc", async (id) => {
+    calls++;
+    return {
+      thread: {
+        id,
+        turns: [
+          { id: "first", items: [] },
+          { id: "second", items: [] },
+        ],
+      },
+    };
+  });
+  const turns = await images.gallery("one", null, "phone");
+  turns.some = () => {
+    throw Error("gallery cursor scan should not run");
+  };
+  assert.deepEqual(await images.gallery("one", "first", "phone"), turns);
+  assert.equal(calls, 1);
+});
+
 test("older user uploads stream over 8 MiB with full history, identity and session checks", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "phone-refs-"));
   t.after(() => rm(root, { recursive: true, force: true }));

@@ -76,7 +76,7 @@ await writeFile(
 await build({
   stdin: {
     contents:
-      'import "./mobile.js"; import "./activity.js"; import "./inbox.js"; import "./live.js"; import "./browser-recovery.mjs";',
+      'import "./mobile.js"; import "./activity.js"; import "./inbox.js"; import "./live.js"; import "./browser-recovery.mjs"; import "./diff.js";',
     resolveDir: join(root, "src"),
   },
   outfile: join(root, "dist/upstream/dist/phone-recovery.js"),

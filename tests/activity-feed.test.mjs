@@ -350,6 +350,35 @@ test("invalid requests, origin, device, expired and revoked authorization never 
   assert.deepEqual(expired.calls, []);
 });
 
+test("activity checks authorization again before starting a native feed read", async (t) => {
+  const authorizationChecks = [];
+  const nativeCalls = [];
+  const auth = {
+    listeners: new Set(),
+    authorized() {
+      authorizationChecks.push(true);
+      return authorizationChecks.length === 1 ? { phoneId: "phone" } : null;
+    },
+  };
+  const gateway = createGateway({
+    config: { deviceId, relay: { endpoint: "https://isolated.test" } },
+    auth,
+    upstream: { attachWebSocket() {}, app() {} },
+    nativeRPC: async (...args) => {
+      nativeCalls.push(args);
+      throw Error("native_read_must_not_start");
+    },
+  });
+  const port = await listen(gateway.server, 0);
+  t.after(() => gateway.close());
+  const response = await fetch(
+    `http://127.0.0.1:${port}/phone-api/activity?deviceId=${deviceId}`,
+  );
+  assert.equal(response.status, 401);
+  assert.deepEqual(authorizationChecks, [true, true]);
+  assert.deepEqual(nativeCalls, []);
+});
+
 test("authorization is rechecked when a native request outlives its phone session", async (t) => {
   const env = await setup(t, (method) => {
     env.expire();

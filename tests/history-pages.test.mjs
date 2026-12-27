@@ -115,6 +115,26 @@ test("invalidation follows the phone, native thread and driver lifecycle", async
   await assert.rejects(read("a"), /gateway_closed/);
 });
 
+test("item deltas keep the snapshot and cursor membership is O(1)", async () => {
+  const driver = new EventEmitter();
+  let reads = 0;
+  const pages = createHistoryPages((id) => history(id, ++reads, 4), driver);
+  const result = await pages.read("a", null, "phone");
+  result.thread.turns.some = () => {
+    throw Error("cursor scan should not run");
+  };
+  driver.emit("event", {
+    kind: "notification",
+    payload: {
+      method: "item/agentMessage/delta",
+      params: { threadId: "a", delta: "ignored" },
+    },
+  });
+  assert.equal((await pages.read("a", "turn2", "phone")).version, 1);
+  assert.equal(reads, 1);
+  pages.close();
+});
+
 test("late native reads cannot replace fresh pages or repopulate an invalidated slot", async (t) => {
   const driver = new EventEmitter();
   let pending,

@@ -1,8 +1,11 @@
 import http from "node:http";
+import { createHash } from "node:crypto";
+import { gzipSync } from "node:zlib";
 import { handoffPage } from "./pairing.mjs";
 import { equal } from "./auth.mjs";
 import { createThreadImages } from "./thread-images.mjs";
 import { createHistoryPages } from "./history-pages.mjs";
+import { createThreadReadCache } from "./thread-read-cache.mjs";
 import { loadActivityFeed, parseActivityQuery } from "./activity-feed.mjs";
 import { createInbox } from "./inbox.mjs";
 import { createLiveChannel } from "./live.mjs";
@@ -31,14 +34,158 @@ const allowedAPI = new Set([
   "project-automations",
   "prompts",
 ]);
-export const json = (res, status, value) => {
+export const json = (res, status, value, headers = {}) => {
   res.writeHead(status, {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "no-store",
     "x-content-type-options": "nosniff",
+    ...headers,
   });
   res.end(JSON.stringify(value));
 };
+const JSON_COMPRESSION_THRESHOLD = 1024;
+const JSON_COMPRESSION_BUFFER_LIMIT = 32 * 1024 * 1024;
+function installJsonCompression(req, res) {
+  if (!/\bgzip\b/i.test(String(req.headers["accept-encoding"] || "")))
+    return;
+  const writeHead = res.writeHead.bind(res);
+  const write = res.write.bind(res);
+  const end = res.end.bind(res);
+  const flushHeaders = res.flushHeaders?.bind(res);
+  const chunks = [];
+  let size = 0,
+    statusCode = 200,
+    headArgs = null,
+    declaredContentType = "",
+    bypass = false;
+  const headerValue = (headers, name) => {
+    if (Array.isArray(headers)) {
+      for (let index = 0; index + 1 < headers.length; index += 2)
+        if (String(headers[index]).toLowerCase() === name)
+          return headers[index + 1];
+      return "";
+    }
+    if (headers && typeof headers === "object") {
+      const key = Object.keys(headers).find(
+        (value) => value.toLowerCase() === name,
+      );
+      return key ? headers[key] : "";
+    }
+    return "";
+  };
+  const contentType = () =>
+    String(declaredContentType || res.getHeader("content-type") || "").toLowerCase();
+  const streaming = () => contentType().includes("text/event-stream");
+  const flush = () => {
+    if (bypass) return;
+    bypass = true;
+    if (headArgs) writeHead(...headArgs);
+    for (const chunk of chunks) write(chunk);
+    chunks.length = 0;
+  };
+  res.writeHead = (status, ...args) => {
+    statusCode = Number(status) || 200;
+    headArgs = [status, ...args];
+    const headers = args.at(-1);
+    const fromArgs = headerValue(headers, "content-type");
+    if (fromArgs) declaredContentType = fromArgs;
+    if (statusCode !== 200 || streaming() || res.hasHeader("content-encoding")) {
+      flush();
+      return res;
+    }
+    return res;
+  };
+  res.flushHeaders = () => {
+    if (!headArgs && !res.headersSent) headArgs = [res.statusCode || 200];
+    flush();
+    return flushHeaders?.();
+  };
+  res.write = (chunk, encoding, callback) => {
+    if (bypass) return write(chunk, encoding, callback);
+    if (statusCode !== 200 || streaming() || res.hasHeader("content-encoding")) {
+      flush();
+      return write(chunk, encoding, callback);
+    }
+    const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, encoding);
+    size += data.length;
+    if (size > JSON_COMPRESSION_BUFFER_LIMIT) {
+      flush();
+      return write(data, callback);
+    }
+    chunks.push(data);
+    if (typeof callback === "function") process.nextTick(callback);
+    return true;
+  };
+  res.end = (chunk, encoding, callback) => {
+    if (bypass) return end(chunk, encoding, callback);
+    // Upstream handlers may rely on Node's implicit response header. Capture
+    // that status before handing the body to the original end method.
+    if (!headArgs && !res.headersSent) headArgs = [res.statusCode || 200];
+    if (chunk != null && chunk.length) {
+      const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, encoding);
+      size += data.length;
+      chunks.push(data);
+    }
+    const body = Buffer.concat(chunks);
+    const eligible =
+      statusCode === 200 &&
+      !streaming() &&
+      !res.hasHeader("content-encoding") &&
+      /^application\/json(?:\s*;|$)/i.test(contentType()) &&
+      body.length > JSON_COMPRESSION_THRESHOLD;
+    if (eligible) {
+      const compressed = gzipSync(body);
+      res.setHeader("Content-Encoding", "gzip");
+      res.setHeader("Vary", "Accept-Encoding");
+      res.removeHeader("Content-Length");
+      if (headArgs) writeHead(...headArgs);
+      return end(compressed, callback);
+    }
+    if (headArgs) writeHead(...headArgs);
+    return end(body, callback);
+  };
+}
+export function etagFor(value) {
+  return (
+    '"' +
+    createHash("sha256")
+      .update(JSON.stringify(value))
+      .digest("hex")
+      .slice(0, 32) +
+    '"'
+  );
+}
+function matchesETag(header, tag) {
+  return String(header || "")
+    .split(",")
+    .map((value) => value.trim())
+    .some((value) => value === "*" || value === tag);
+}
+const validThreadId = (value) =>
+  typeof value === "string" && /^[A-Za-z0-9._:-]{1,128}$/.test(value);
+const turnLimit = 10;
+const turnDigest = (turn) =>
+  createHash("sha256").update(JSON.stringify(turn)).digest("hex");
+const inProgressTurn = (turn) =>
+  [turn?.status, turn?.status?.type].some((value) =>
+    ["inProgress", "in_progress", "active"].includes(value),
+  );
+function trimThreadWindow(result) {
+  const record = result && typeof result === "object" ? result : null;
+  const thread = record?.thread;
+  const turns = Array.isArray(thread?.turns) ? thread.turns : null;
+  if (!record || !thread || !turns) return null;
+  const start = Math.max(0, turns.length - turnLimit);
+  const previous = Number.isSafeInteger(record.threadTurnStartIndex)
+    ? Math.max(0, record.threadTurnStartIndex)
+    : 0;
+  return {
+    record,
+    thread,
+    turns: turns.slice(start),
+    start: previous + start,
+  };
+}
 export async function bodyText(req, limit = 16384) {
   let size = 0;
   const chunks = [];
@@ -74,14 +221,22 @@ export function createGateway({
   acknowledgeOperation,
   staticAssets = {},
   authCheckIntervalMs = 1000,
+  threadReadCache,
 }) {
   const virtual = http.createServer();
-  const readThread = (threadId) =>
-    nativeRPC("thread/read", {
-      threadId,
-      includeTurns: true,
-      codexPhoneFullHistory: true,
-    });
+  const ownedThreadReadCache =
+    nativeRPC &&
+    !threadReadCache &&
+    createThreadReadCache((threadId) =>
+      nativeRPC("thread/read", {
+        threadId,
+        includeTurns: true,
+        codexPhoneFullHistory: true,
+      }),
+    );
+  const reads = threadReadCache || ownedThreadReadCache;
+  const readThread = (threadId) => reads.read(threadId);
+  readThread.invalidate = (threadId) => reads?.invalidate?.(threadId);
   const images = nativeRPC && createThreadImages(config.deviceId, readThread);
   const pages = nativeRPC && createHistoryPages(readThread, nativeEvents);
   const inbox = createInbox({
@@ -131,6 +286,7 @@ export function createGateway({
     try {
       const url = new URL(req.url, "http://localhost");
       const path = url.pathname;
+      installJsonCompression(req, res);
       res.setHeader("Cache-Control", "no-store");
       if (path === "/pair" && req.method === "GET") {
         res.writeHead(200, {
@@ -260,14 +416,99 @@ export function createGateway({
           return json(res, 405, { error: "method_not_allowed" });
         const query = parseActivityQuery(url.searchParams, config.deviceId);
         if (query.error) return json(res, query.status, { error: query.error });
+        // Avoid a native thread/list read after a phone was revoked while the request was starting.
+        if (!auth.authorized(req))
+          return json(res, 401, { error: "phone_not_authorized" });
         const feed = await loadActivityFeed(nativeRPC, query.cursor).catch(
           () => null,
         );
         if (!auth.authorized(req))
           return json(res, 401, { error: "phone_not_authorized" });
-        return feed
-          ? json(res, 200, feed)
-          : json(res, 503, { error: "activity_unavailable" });
+        if (!feed) return json(res, 503, { error: "activity_unavailable" });
+        const etag = etagFor(feed);
+        res.setHeader("ETag", etag);
+        if (matchesETag(req.headers["if-none-match"], etag)) {
+          res.writeHead(304, {
+            "cache-control": "no-store",
+            "x-content-type-options": "nosniff",
+            ETag: etag,
+          });
+          return res.end();
+        }
+        return json(res, 200, feed, { ETag: etag });
+      }
+      if (path === "/phone-api/thread-diff") {
+        if (req.method !== "POST")
+          return json(res, 405, { error: "method_not_allowed" });
+        if (
+          url.search ||
+          !/^application\/json(?:;|$)/i.test(req.headers["content-type"] || "")
+        )
+          return json(res, 415, { error: "json_required" });
+        let body;
+        try {
+          body = await bodyJSON(req, 65536);
+        } catch (error) {
+          return json(res, error.status || 400, { error: "invalid_thread_diff" });
+        }
+        const requestedTurns = body?.turns;
+        if (
+          !body ||
+          typeof body !== "object" ||
+          Array.isArray(body) ||
+          body.deviceId !== config.deviceId ||
+          !validThreadId(body.threadId) ||
+          !Number.isSafeInteger(body.baseTurnStartIndex) ||
+          body.baseTurnStartIndex < 0 ||
+          !Array.isArray(requestedTurns) ||
+          requestedTurns.length > turnLimit ||
+          requestedTurns.some(
+            (turn) =>
+              !turn ||
+              typeof turn !== "object" ||
+              !validThreadId(turn.id) ||
+              !/^[a-f0-9]{64}$/.test(turn.digest || ""),
+          )
+        )
+          return json(res, 400, { error: "invalid_thread_diff" });
+        if (!auth.authorized(req))
+          return json(res, 401, { error: "phone_not_authorized" });
+        if (!reads) return json(res, 503, { error: "native_history_unavailable" });
+        const current = await readThread(body.threadId).catch(() => null);
+        if (!auth.authorized(req))
+          return json(res, 401, { error: "phone_not_authorized" });
+        const window = trimThreadWindow(current);
+        if (!window || window.thread.id !== body.threadId)
+          return json(res, 503, { error: "native_history_unavailable" });
+        const known = new Map(requestedTurns.map((turn) => [turn.id, turn.digest]));
+        const changedTurns = [],
+          unchangedTurnIds = [],
+          windowTurnIds = [];
+        for (const [index, turn] of window.turns.entries()) {
+          const id = typeof turn?.id === "string" ? turn.id : "";
+          windowTurnIds.push(id);
+          const changed =
+            !validThreadId(id) ||
+            known.get(id) !== turnDigest(turn) ||
+            (index === window.turns.length - 1 && inProgressTurn(turn));
+          if (changed) changedTurns.push({ index, id, turn });
+          else unchangedTurnIds.push(id);
+        }
+        const thread = { ...window.thread, turns: [] };
+        return json(res, 200, {
+          deviceId: config.deviceId,
+          threadId: body.threadId,
+          result: {
+            ...window.record,
+            thread,
+            threadTurnStartIndex: window.start,
+          },
+          threadTurnStartIndex: window.start,
+          windowTurnIds,
+          unchangedTurnIds,
+          changedTurns,
+          hasMoreOlder: window.start > 0,
+        });
       }
       if (path === "/phone-api/recovery" && req.method === "GET") {
         if (!recovery)
@@ -392,13 +633,19 @@ export function createGateway({
         const turns = result.thread.turns;
         if (!compact) images.remember(result.thread);
         if (path.endsWith("/thread-live-state"))
-          return json(res, 200, {
-            threadId,
-            conversationState: { turns },
-            ownerClientId: null,
-            liveStateError: null,
-            isInProgress: turns.at(-1)?.status === "inProgress",
-          });
+          {
+            const window = trimThreadWindow(result);
+            if (!window)
+              return json(res, 503, { error: "native_history_unavailable" });
+            return json(res, 200, {
+              threadId,
+              conversationState: { turns: window.turns },
+              threadTurnStartIndex: window.start,
+              ownerClientId: null,
+              liveStateError: null,
+              isInProgress: inProgressTurn(window.turns.at(-1)),
+            });
+          }
         const limit = Math.max(
           1,
           Math.min(50, Number(url.searchParams.get("limit")) || 10),
@@ -453,6 +700,7 @@ export function createGateway({
   });
   const onRevoke = (id) => {
     pages?.revoke(id);
+    reads?.invalidate?.();
     for (const [socket, entry] of sockets)
       if (entry.phoneId === id) socket.destroy();
     for (const [response, entry] of streams)
@@ -498,6 +746,7 @@ export function createGateway({
     pages?.close();
     auth.listeners.delete(onRevoke);
     clearInterval(authorizationTimer);
+    ownedThreadReadCache?.close();
   });
   return {
     server,
@@ -506,6 +755,7 @@ export function createGateway({
       live.close();
       pages?.close();
       clearInterval(authorizationTimer);
+      ownedThreadReadCache?.close();
       auth.listeners.delete(onRevoke);
       for (const socket of sockets.keys()) socket.destroy();
       for (const response of streams.keys()) response.destroy();

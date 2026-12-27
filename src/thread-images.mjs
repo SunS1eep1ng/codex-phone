@@ -80,10 +80,15 @@ export function createThreadImages(deviceId, readThread) {
     if (
       before &&
       cache?.until > Date.now() &&
-      cache.turns.some((t) => t.id === before)
+      cache.turnIds?.has(before)
     )
       return cache.turns;
     scans.delete(key);
+    // Reopening the gallery begins a new scan. Use the shared cache for the
+    // first scan, then explicitly refresh later head scans so new uploads are
+    // shown without waiting for the read-cache TTL.
+    if (cache && (!before || !cache.turnIds?.has(before)))
+      readThread.invalidate?.(threadId);
     const { thread } = await readOnce(threadId);
     const turns = galleryTurns(thread.turns);
     // Only keep an index of small references between pages.
@@ -100,7 +105,17 @@ export function createThreadImages(deviceId, readThread) {
       ) &&
       Buffer.byteLength(JSON.stringify(turns)) <= 1024 * 1024
     ) {
-      const record = { turns, until: Date.now() + 60000 };
+      const record = {
+        turns,
+        // Keep cursor membership separate from the compact rows. This avoids
+        // rescanning every retained turn for each gallery page request.
+        turnIds: new Set(
+          turns
+            .map((turn) => turn?.id)
+            .filter((id) => typeof id === "string"),
+        ),
+        until: Date.now() + 60000,
+      };
       scans.set(key, record);
       if (scans.size > 4) scans.delete(scans.keys().next().value);
       setTimeout(() => {
