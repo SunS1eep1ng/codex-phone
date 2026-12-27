@@ -80,10 +80,15 @@ export function createThreadImages(deviceId, readThread) {
     if (
       before &&
       cache?.until > Date.now() &&
-      cache.turns.some((t) => t.id === before)
+      cache.turnIds?.has(before)
     )
       return cache.turns;
     scans.delete(key);
+    // Reopening the gallery begins a new scan. Use the shared cache for the
+    // first scan, then explicitly refresh later head scans so new uploads are
+    // shown without waiting for the read-cache TTL.
+    if (cache && (!before || !cache.turnIds?.has(before)))
+      readThread.invalidate?.(threadId);
     const { thread } = await readOnce(threadId);
     const turns = galleryTurns(thread.turns);
     // Only keep an index of small references between pages.
@@ -100,7 +105,19 @@ export function createThreadImages(deviceId, readThread) {
       ) &&
       Buffer.byteLength(JSON.stringify(turns)) <= 1024 * 1024
     ) {
-      const record = { turns, until: Date.now() + 60000 };
+      const record = {
+        turns,
+        // Keep cursor membership separate from the compact rows. This avoids
+        // rescanning every retained turn for each gallery page request.
+        turnIndex: new Map(),
+        until: Date.now() + 60000,
+      };
+      for (const [index, turn] of turns.entries()) {
+        const id = turn?.id;
+        if (typeof id === "string" && !record.turnIndex.has(id))
+          record.turnIndex.set(id, index);
+      }
+      record.turnIds = record.turnIndex;
       scans.set(key, record);
       if (scans.size > 4) scans.delete(scans.keys().next().value);
       setTimeout(() => {
@@ -108,6 +125,11 @@ export function createThreadImages(deviceId, readThread) {
       }, 60000).unref();
     }
     return turns;
+  }
+  function cursorIndex(threadId, before, phoneId) {
+    const record = scans.get(JSON.stringify([phoneId, threadId]));
+    if (!record || record.until <= Date.now() || !record.turnIndex) return;
+    return record.turnIndex.has(before) ? record.turnIndex.get(before) : -1;
   }
   function remember(thread) {
     if (!thread?.id || !Array.isArray(thread.turns)) return;
@@ -199,5 +221,5 @@ export function createThreadImages(deviceId, readThread) {
       await file?.close().catch(() => {});
     }
   }
-  return { remember, serve, gallery };
+  return { remember, serve, gallery, cursorIndex };
 }

@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.suns1eep1ng.codexphone" android:versionCode="9" android:versionName="0.3.1">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.suns1eep1ng.codexphone" android:versionCode="11" android:versionName="0.3.3">
   <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
   <uses-permission android:name="android.permission.INTERNET" />
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -11,5 +11,6 @@
       <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
       <intent-filter><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><category android:name="android.intent.category.BROWSABLE" /><data android:scheme="codexphone-public" android:host="pair" /></intent-filter>
     </activity>
+  <provider android:name=".PickedFileProvider" android:authorities="io.github.suns1eep1ng.codexphone.picked" android:exported="false" />
   </application>
 </manifest>

@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.ContentResolver;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -39,6 +40,11 @@ import io.github.suns1eep1ng.codexphone.PhoneApi.ApiException;
 import io.github.suns1eep1ng.codexphone.PhoneApi.ApiResult;
 import io.github.suns1eep1ng.codexphone.PhoneApi.SavedConnection;
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import javax.crypto.SecretKey;
@@ -859,7 +865,25 @@ public class MainActivity extends Activity {
                 menu.performClick();
               return true;
             }
-            if (sameOrigin(value) || "about:blank".equals(value)) return false;
+            if (sameOrigin(value)) {
+              // Full-page desktop file browser/editor routes are not meant for the
+              // app WebView; following them replaces the conversation with a
+              // standalone page (often a bare error) that cannot return to the chat.
+              String path = request.getUrl().getPath();
+              if (request.isForMainFrame()
+                  && request.hasGesture()
+                  && path != null
+                  && (path.equals("/codex-local-browse")
+                      || path.startsWith("/codex-local-browse/")
+                      || path.equals("/codex-local-edit")
+                      || path.startsWith("/codex-local-edit/")
+                      || path.equals("/codex-local-file"))) {
+                toast(t("电脑本地文件请在电脑上查看", "Open local files on your computer"));
+                return true;
+              }
+              return false;
+            }
+            if ("about:blank".equals(value)) return false;
             if (request.isForMainFrame()
                 && request.hasGesture()
                 && (value.startsWith("https://") || value.startsWith("http://"))) {
@@ -964,7 +988,8 @@ public class MainActivity extends Activity {
             if (fileChooser != null) fileChooser.onReceiveValue(null);
             fileChooser = callback;
             try {
-              startActivityForResult(params.createIntent(), FILE_REQUEST);
+              prunePickedFiles();
+              startActivityForResult(chooserIntent(params), FILE_REQUEST);
             } catch (Exception e) {
               fileChooser = null;
               return false;
@@ -1076,10 +1101,196 @@ public class MainActivity extends Activity {
       if (result == RESULT_OK && data != null) showPairing(data.getStringExtra("pair"));
       else if (result == RESULT_FIRST_USER) unavailable();
     }
-    if (request == FILE_REQUEST && fileChooser != null) {
-      fileChooser.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
+    if (request == FILE_REQUEST) {
+      ValueCallback<Uri[]> chooser = fileChooser;
       fileChooser = null;
+      if (chooser == null) return;
+      if (result != RESULT_OK) {
+        chooser.onReceiveValue(null);
+        return;
+      }
+      StringBuilder problems = new StringBuilder();
+      Uri[] selected = resolvePickedUris(data, problems);
+      chooser.onReceiveValue(selected.length > 0 ? selected : null);
+      if (selected.length > 0) {
+        toast(
+            t(
+                "已选择 " + selected.length + " 个附件",
+                selected.length + " attachment" + (selected.length == 1 ? "" : "s") + " selected"));
+        if (problems.length() > 0)
+          new AlertDialog.Builder(this)
+              .setTitle(t("部分附件无法读取", "Some attachments could not be read"))
+              .setMessage(problems.toString())
+              .setPositiveButton(t("知道了", "OK"), null)
+              .show();
+      } else {
+        String detail =
+            data == null
+                ? "result=OK, data=null"
+                : "result=OK, data=" + data + "\nextras=" + data.getExtras();
+        new AlertDialog.Builder(this)
+            .setTitle(t("没有拿到所选文件", "No file received"))
+            .setMessage(detail + (problems.length() > 0 ? "\n" + problems : ""))
+            .setPositiveButton(t("知道了", "OK"), null)
+            .show();
+      }
+      return;
     }
+  }
+
+  private Intent chooserIntent(WebChromeClient.FileChooserParams params) {
+    Intent fallback = params.createIntent();
+    try {
+      Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+      intent.addCategory(Intent.CATEGORY_OPENABLE);
+      ArrayList<String> mimes = new ArrayList<>();
+      boolean any = false;
+      String[] accept = params.getAcceptTypes();
+      if (accept != null)
+        for (String value : accept) {
+          if (value == null) continue;
+          value = value.trim();
+          if (value.isEmpty()) continue;
+          if (value.startsWith(".")) {
+            String mime =
+                android.webkit.MimeTypeMap.getSingleton()
+                    .getMimeTypeFromExtension(value.substring(1).toLowerCase());
+            if (mime != null) mimes.add(mime);
+            else any = true;
+          } else if (value.contains("/") && !"*/*".equals(value)) mimes.add(value);
+          else any = true;
+        }
+      if (any || mimes.isEmpty()) intent.setType("*/*");
+      else if (mimes.size() == 1) intent.setType(mimes.get(0));
+      else {
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, mimes.toArray(new String[0]));
+      }
+      if (params.getMode() == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE)
+        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+      if (intent.resolveActivity(getPackageManager()) == null) return fallback;
+      return intent;
+    } catch (Exception error) {
+      return fallback;
+    }
+  }
+
+  private static void addPickedUri(ArrayList<Uri> into, Uri uri) {
+    if (uri == null) return;
+    for (Uri existing : into) if (existing.equals(uri)) return;
+    into.add(uri);
+  }
+
+  private static ArrayList<Uri> rawPickedUris(Intent data) {
+    ArrayList<Uri> uris = new ArrayList<>();
+    if (data == null) return uris;
+    addPickedUri(uris, data.getData());
+    ClipData clip = data.getClipData();
+    if (clip != null)
+      for (int i = 0; i < clip.getItemCount(); i++) {
+        ClipData.Item item = clip.getItemAt(i);
+        addPickedUri(uris, item.getUri());
+        if (item.getIntent() != null) addPickedUri(uris, item.getIntent().getData());
+      }
+    Bundle extras = data.getExtras();
+    if (extras != null) {
+      Object stream = extras.get(Intent.EXTRA_STREAM);
+      if (stream instanceof Uri) addPickedUri(uris, (Uri) stream);
+      else if (stream instanceof ArrayList)
+        for (Object entry : (ArrayList<?>) stream) if (entry instanceof Uri) addPickedUri(uris, (Uri) entry);
+      else if (stream instanceof Uri[])
+        for (Uri entryUri : (Uri[]) stream) addPickedUri(uris, entryUri);
+    }
+    return uris;
+  }
+
+  private static String pickedName(ContentResolver resolver, Uri uri) {
+    try (android.database.Cursor cursor =
+        resolver.query(
+            uri,
+            new String[] {android.provider.OpenableColumns.DISPLAY_NAME},
+            null,
+            null,
+            null)) {
+      if (cursor != null && cursor.moveToFirst()) {
+        String name = cursor.getString(0);
+        if (name != null && !name.trim().isEmpty()) return name.trim();
+      }
+    } catch (Exception ignored) {
+    }
+    String last = uri.getLastPathSegment();
+    if (last != null && !last.isEmpty()) {
+      int slash = Math.max(last.lastIndexOf('/'), last.lastIndexOf(':'));
+      return slash >= 0 && slash + 1 < last.length() ? last.substring(slash + 1) : last;
+    }
+    return "file";
+  }
+
+  private Uri importPicked(ContentResolver resolver, Uri source) throws IOException {
+    String name = pickedName(resolver, source);
+    if (name.length() > 120) name = name.substring(name.length() - 120);
+    name = name.replaceAll("[\\\\/\\x00-\\x1f]", "_");
+    if (name.isEmpty() || ".".equals(name) || "..".equals(name)) name = "file";
+    File dir = PickedFileProvider.directory(this);
+    if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("cache mkdirs failed");
+    String token = UUID.randomUUID().toString();
+    File temp = new File(dir, token + ".tmp");
+    File dest = new File(dir, token + ".dat");
+    long total = 0;
+    try (InputStream in = resolver.openInputStream(source)) {
+      if (in == null) throw new IOException("openInputStream returned null");
+      try (FileOutputStream out = new FileOutputStream(temp)) {
+        byte[] buffer = new byte[64 * 1024];
+        int n;
+        while ((n = in.read(buffer)) >= 0) {
+          if (n == 0) continue;
+          total += n;
+          if (total > 100L * 1024 * 1024) throw new IOException("file too large");
+          out.write(buffer, 0, n);
+        }
+      }
+    } catch (IOException | RuntimeException error) {
+      temp.delete();
+      throw error;
+    }
+    if (total == 0) {
+      temp.delete();
+      throw new IOException("empty file");
+    }
+    if (!temp.renameTo(dest)) {
+      temp.delete();
+      throw new IOException("rename failed");
+    }
+    return new Uri.Builder()
+        .scheme("content")
+        .authority(PickedFileProvider.authority(this))
+        .appendPath("f")
+        .appendPath(token)
+        .appendPath(name)
+        .build();
+  }
+
+  private Uri[] resolvePickedUris(Intent data, StringBuilder problems) {
+    ArrayList<Uri> raw = rawPickedUris(data);
+    ContentResolver resolver = getContentResolver();
+    Uri[] out = new Uri[raw.size()];
+    for (int i = 0; i < raw.size(); i++) {
+      try {
+        out[i] = importPicked(resolver, raw.get(i));
+      } catch (Exception error) {
+        problems.append(raw.get(i)).append(": ").append(error).append("\n");
+        out[i] = raw.get(i);
+      }
+    }
+    return out;
+  }
+
+  private void prunePickedFiles() {
+    File dir = PickedFileProvider.directory(this);
+    File[] entries = dir.listFiles();
+    if (entries == null) return;
+    long cutoff = System.currentTimeMillis() - 24L * 60 * 60 * 1000;
+    for (File entry : entries) if (entry.lastModified() < cutoff) entry.delete();
   }
 
   @Override
@@ -1108,8 +1319,10 @@ public class MainActivity extends Activity {
               return;
             }
             if (!"\"draft\"".equals(action)) {
-              // A pending navigation or an interrupted renderer cannot report draft state.
-              moveTaskToBack(true);
+              // Standalone pages (file previews, error pages) and interrupted
+              // navigations do not run the SPA back script. Use WebView history
+              // first so back always returns to the previous page when possible.
+              leavePage(target);
               return;
             }
             new AlertDialog.Builder(this)

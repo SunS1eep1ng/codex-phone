@@ -20,6 +20,12 @@ jobs:
       - run: npm test
       - run: npm run audit:publish
       - run: npm run build:setup
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: RemoteVibe-setup
+          path: release/*-Setup.exe
+          if-no-files-found: error
+          retention-days: 14
   android-unsigned:
     runs-on: ubuntu-24.04
     steps:
@@ -42,3 +48,40 @@ jobs:
           path: release/*-unsigned.apk
           if-no-files-found: error
           retention-days: 14
+
+  release:
+    needs: [windows, android-unsigned]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Download built artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p dist/win dist/android
+          gh run download "${{ github.run_id }}" -R "${{ github.repository }}" -n RemoteVibe-setup -D dist/win
+          gh run download "${{ github.run_id }}" -R "${{ github.repository }}" -n codex-phone-unsigned -D dist/android
+          find dist -type f -print
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v0.3.1-preview"
+          TITLE="codex-phone v0.3.1 preview (mobile sync optimizations)"
+          ASSETS=$(find dist -type f \( -name '*.exe' -o -name '*.apk' \) -print)
+          if [ -z "$ASSETS" ]; then echo "no release assets found"; exit 1; fi
+          NOTES=$(printf '%s\n' \
+            "Automated preview build from feat/mobile-incremental-sync (PR #1)." \
+            "" \
+            "Includes mobile incremental sync optimizations: thread-diff payloads, gzip, shared read cache, ETag 304." \
+            "" \
+            "- Windows: RemoteVibe setup installer (.exe)" \
+            "- Android: unsigned debug-style APK, sign it before installing on a device")
+          if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" $ASSETS --clobber -R "${{ github.repository }}"
+          else
+            gh release create "$TAG" $ASSETS --title "$TITLE" --notes "$NOTES" -R "${{ github.repository }}"
+          fi

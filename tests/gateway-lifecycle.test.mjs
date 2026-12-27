@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import net from "node:net";
 import WebSocket, { WebSocketServer } from "ws";
 import { once } from "node:events";
+import { brotliCompressSync } from "node:zlib";
 import { PhoneAuth } from "../src/auth.mjs";
 import { createGateway, listen } from "../src/gateway.mjs";
 async function setup(t, now = Date.now) {
@@ -89,6 +90,48 @@ test("a malformed Upgrade is rejected without terminating the gateway", async (t
   await closed;
   assert.match(response, /^HTTP\/1.1 400/);
   assert.equal((await fetch(env.base + "/phone-api/info")).status, 200);
+});
+
+test("JSON compression skips responses that already declare an encoding", async (t) => {
+  const config = {
+    deviceId: "compression-test",
+    relay: { endpoint: "https://example.test" },
+  };
+  const auth = new PhoneAuth(config, {
+    phones: [],
+    sessions: [],
+    pairing: null,
+  });
+  const linked = await auth.pair({
+    deviceId: config.deviceId,
+    code: (await auth.pairCode()).code,
+  });
+  const body = JSON.stringify({ data: "x".repeat(2048) });
+  const gateway = createGateway({
+    config,
+    auth,
+    upstream: {
+      attachWebSocket() {},
+      app(_req, res) {
+        res.writeHead(200, {
+          "content-type": "application/json",
+          "content-encoding": "br",
+        });
+        res.end(brotliCompressSync(body));
+      },
+    },
+  });
+  const port = await listen(gateway.server, 0);
+  t.after(() => gateway.close());
+  const response = await fetch(`http://127.0.0.1:${port}/codex-api/rpc`, {
+    headers: {
+      cookie: "bridge_phone_session=" + linked.token,
+      "accept-encoding": "gzip",
+    },
+  });
+  assert.equal(response.headers.get("content-encoding"), "br");
+  assert.equal(response.headers.get("vary"), null);
+  assert.equal(await response.text(), body);
 });
 test("event-stream disconnections change only the affected document epoch", async (t) => {
   const config = {

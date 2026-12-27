@@ -47,6 +47,7 @@
     cursor = null,
     updated = 0,
     duration = 0;
+  const activityEtags = new Map();
   let pending = new Map(),
     partial = false,
     blocked = false,
@@ -154,23 +155,35 @@
   }
 
   async function json(path, signal, body) {
+    const etag = path.startsWith("/phone-api/activity")
+      ? activityEtags.get(path)
+      : null;
     const response = await fetch(path, {
       signal,
       cache: "no-store",
       credentials: "same-origin",
       redirect: "error",
+      ...(etag ? { headers: { "If-None-Match": etag } } : {}),
       ...(body
         ? {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: {
+              "Content-Type": "application/json",
+              ...(etag ? { "If-None-Match": etag } : {}),
+            },
             body: JSON.stringify(body),
           }
         : {}),
     });
+    if (response.status === 304) return { __notModified: true };
     if (!response.ok)
       throw Object.assign(Error("activity_request"), {
         status: response.status,
       });
+    if (path.startsWith("/phone-api/activity")) {
+      const next = response.headers?.get?.("etag");
+      if (next) activityEtags.set(path, next);
+    }
     return response.json();
   }
   async function load(signal, after) {
@@ -223,6 +236,7 @@
     dismiss();
     feed.clear();
     older.clear();
+    activityEtags.clear();
     pending.clear();
     cursor = null;
     updated = 0;
@@ -447,6 +461,12 @@
     try {
       const page = await load(ctrl.signal, after);
       if (request !== ctrl || device !== route().device) return;
+      if (page?.__notModified) {
+        duration = performance.now() - started;
+        updated = Date.now();
+        if (ui) showSync();
+        return;
+      }
       if (!Array.isArray(page?.data)) throw Error("invalid_activity");
       const rows = page.data.map(rowOf).filter(Boolean);
       const next =

@@ -68,10 +68,13 @@ await copyFile(
 // mobile and activity initializers independent, in the same order as on web.
 await Promise.all(
   ["css", "js"].map(async (ext) => {
+    // Only the script modules have stylesheets; src/diff.js ships without CSS.
+    const names =
+      ext === "js"
+        ? ["mobile", "activity", "inbox", "live", "diff"]
+        : ["mobile", "activity", "inbox", "live"];
     const parts = await Promise.all(
-      ["mobile", "activity", "inbox", "live"].map((name) =>
-        readFile(join(root, `src/${name}.${ext}`), "utf8"),
-      ),
+      names.map((name) => readFile(join(root, `src/${name}.${ext}`), "utf8")),
     );
     if (ext === "js")
       parts.push(await readFile(join(root, "android/pictures.js"), "utf8"));

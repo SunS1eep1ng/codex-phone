@@ -64,7 +64,10 @@ test("Host rewriting cannot bypass HTTP or WS; revocation closes existing WS", a
   const a = auth();
   const wss = new WebSocketServer({ noServer: true });
   const upstream = {
-    app: (_req, res) => res.end("native-ui"),
+    app: (req, res) => {
+      req.resume();
+      req.on("end", () => res.end("native-ui"));
+    },
     attachWebSocket: (s) =>
       s.on("upgrade", (r, socket, h) =>
         wss.handleUpgrade(r, socket, h, (ws) => wss.emit("connection", ws)),
@@ -109,6 +112,19 @@ test("Host rewriting cannot bypass HTTP or WS; revocation closes existing WS", a
     ).status,
     403,
   );
+  const uploadBody = new FormData();
+  uploadBody.append(
+    "file",
+    new Blob(["hello"], { type: "image/png" }),
+    "photo.png",
+  );
+  const upload = await fetch(base + "/codex-api/upload-file", {
+    method: "POST",
+    headers: { cookie },
+    body: uploadBody,
+  });
+  assert.equal(upload.status, 200);
+  assert.equal(await upload.text(), "native-ui");
   assert.equal(
     (
       await fetch(base + "/codex-api/rpc", {
@@ -133,4 +149,23 @@ test("Host rewriting cannot bypass HTTP or WS; revocation closes existing WS", a
     wsOpen(base.replace("http", "ws") + "/codex-api/ws", { cookie }),
     /401/,
   );
+});
+
+test("malformed JSON bodies return a bounded client error", async (t) => {
+  const a = auth();
+  const g = createGateway({
+    config,
+    auth: a,
+    upstream: { attachWebSocket() {}, app() {} },
+    health: async () => ({ ok: true }),
+  });
+  const port = await listen(g.server, 0);
+  t.after(() => g.close());
+  const response = await fetch(`http://127.0.0.1:${port}/phone-api/pair`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{",
+  });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "invalid_json" });
 });

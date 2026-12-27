@@ -34,14 +34,28 @@ export function createHistoryPages(readThread, events) {
   }
   function reset() {
     for (const key of snapshots.keys()) drop(key);
+    readThread.invalidate?.();
   }
   function observe(event) {
     const payload = event?.payload;
     const p = event?.kind === "notification" ? payload?.params : payload;
+    const method = event?.kind === "notification" ? payload?.method : event?.kind;
+    // Item deltas and status updates do not alter the turn list used by the
+    // pagination snapshot. Invalidate only events that can add, remove, or
+    // complete a turn. A conversation-state callback is a full native
+    // snapshot signal and remains conservative for older Desktop builds.
+    const structural =
+      method === "turn/started" ||
+      method === "turn/completed" ||
+      method === "turn/failed" ||
+      event?.kind === "turnCompleted" ||
+      event?.kind === "conversationState";
+    if (!structural) return;
     const id =
       p?.threadId ?? p?.conversationId ?? p?.thread?.id ?? p?.params?.threadId;
     for (const [key, entry] of snapshots)
       if (!id || entry.threadId === id) drop(key);
+    readThread.invalidate?.(id);
   }
   events?.on("event", observe);
   events?.on("disconnect", reset);
@@ -51,13 +65,13 @@ export function createHistoryPages(readThread, events) {
       if (closed) throw Object.assign(Error("gateway_closed"), { status: 503 });
       const key = JSON.stringify([phoneId, threadId]);
       const hit = snapshots.get(key);
-      if (
-        beforeTurnId &&
-        hit?.until > Date.now() &&
-        hit.result.thread.turns.some((turn) => turn?.id === beforeTurnId)
-      )
+      if (beforeTurnId && hit?.until > Date.now() && hit.turnIds?.has(beforeTurnId))
         return hit.result;
       drop(key);
+      // A head request starts a new pagination scan. If the caller exposes the
+      // shared read-cache invalidator, bypass its short TTL so a newly added
+      // turn is visible immediately. Cursor pages continue to reuse the scan.
+      if (!beforeTurnId || hit) readThread.invalidate?.(threadId);
       // Reserve before awaiting Desktop. A later head read, invalidation or
       // revocation removes this exact slot, so a late RPC cannot refill it.
       const entry = { threadId, phoneId };
@@ -76,6 +90,16 @@ export function createHistoryPages(readThread, events) {
           });
         if (snapshots.get(key) === entry && fits(result)) {
           entry.result = result;
+          // Cursor membership is checked on every page request. Keep an index
+          // alongside the snapshot so that a page hit stays O(1) for long
+          // histories and malformed/duplicate ids remain harmless.
+          entry.turnIndex = new Map();
+          for (const [index, turn] of result.thread.turns.entries()) {
+            const id = turn?.id;
+            if (typeof id === "string" && !entry.turnIndex.has(id))
+              entry.turnIndex.set(id, index);
+          }
+          entry.turnIds = entry.turnIndex;
           entry.until = Date.now() + ttl;
           entry.timer = setTimeout(() => drop(key), ttl).unref();
         }
@@ -83,6 +107,14 @@ export function createHistoryPages(readThread, events) {
       } finally {
         if (!entry.result && snapshots.get(key) === entry) drop(key);
       }
+    },
+    cursorIndex(threadId, beforeTurnId, phoneId) {
+      const key = JSON.stringify([phoneId, threadId]);
+      const entry = snapshots.get(key);
+      if (!entry || entry.until <= Date.now() || !entry.turnIndex) return;
+      return entry.turnIndex.has(beforeTurnId)
+        ? entry.turnIndex.get(beforeTurnId)
+        : -1;
     },
     revoke(phoneId) {
       for (const [key, entry] of snapshots)

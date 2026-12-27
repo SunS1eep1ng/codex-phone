@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import test from "node:test";
 import { createHistoryPages } from "../src/history-pages.mjs";
+import { createThreadReadCache } from "../src/thread-read-cache.mjs";
 import { createGateway, listen } from "../src/gateway.mjs";
 import { PhoneAuth } from "../src/auth.mjs";
 
@@ -115,6 +116,26 @@ test("invalidation follows the phone, native thread and driver lifecycle", async
   await assert.rejects(read("a"), /gateway_closed/);
 });
 
+test("item deltas keep the snapshot and cursor membership is O(1)", async () => {
+  const driver = new EventEmitter();
+  let reads = 0;
+  const pages = createHistoryPages((id) => history(id, ++reads, 4), driver);
+  const result = await pages.read("a", null, "phone");
+  result.thread.turns.some = () => {
+    throw Error("cursor scan should not run");
+  };
+  driver.emit("event", {
+    kind: "notification",
+    payload: {
+      method: "item/agentMessage/delta",
+      params: { threadId: "a", delta: "ignored" },
+    },
+  });
+  assert.equal((await pages.read("a", "turn2", "phone")).version, 1);
+  assert.equal(reads, 1);
+  pages.close();
+});
+
 test("late native reads cannot replace fresh pages or repopulate an invalidated slot", async (t) => {
   const driver = new EventEmitter();
   let pending,
@@ -168,4 +189,32 @@ test("wrong threads, failed reads, oversized data, expired and evicted pages are
   assert.equal((await read()).version, 5);
   for (const id of ["b", "c", "d", "e"]) await read(id);
   assert.equal((await read()).version, 10);
+});
+
+test("shared read cache bounds entries and does not repopulate after invalidation", async () => {
+  let calls = 0;
+  const pending = Promise.withResolvers();
+  const cache = createThreadReadCache(
+    async (threadId) => {
+      calls++;
+      if (threadId === "slow")
+        return calls === 1 ? pending.promise : { thread: { id: threadId, fresh: true } };
+      return { thread: { id: threadId } };
+    },
+    { maxEntries: 2, ttlMs: 60000 },
+  );
+  const slow = cache.read("slow");
+  cache.invalidate("slow");
+  const fresh = cache.read("slow");
+  await Promise.resolve();
+  assert.equal(calls, 2);
+  pending.resolve({ thread: { id: "slow", stale: true } });
+  assert.equal((await slow).thread.stale, true);
+  assert.equal((await fresh).thread.fresh, true);
+  assert.equal(cache.size, 1);
+  await cache.read("a");
+  await cache.read("b");
+  await cache.read("c");
+  assert.equal(cache.size, 2);
+  assert.equal(calls, 5);
 });
