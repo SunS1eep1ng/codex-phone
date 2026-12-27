@@ -33,6 +33,7 @@ const allowedAPI = new Set([
   "thread-automations",
   "project-automations",
   "prompts",
+  "upload-file",
 ]);
 export const json = (res, status, value, headers = {}) => {
   res.writeHead(status, {

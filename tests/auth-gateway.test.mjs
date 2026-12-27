@@ -64,7 +64,10 @@ test("Host rewriting cannot bypass HTTP or WS; revocation closes existing WS", a
   const a = auth();
   const wss = new WebSocketServer({ noServer: true });
   const upstream = {
-    app: (_req, res) => res.end("native-ui"),
+    app: (req, res) => {
+      req.resume();
+      req.on("end", () => res.end("native-ui"));
+    },
     attachWebSocket: (s) =>
       s.on("upgrade", (r, socket, h) =>
         wss.handleUpgrade(r, socket, h, (ws) => wss.emit("connection", ws)),
@@ -109,6 +112,19 @@ test("Host rewriting cannot bypass HTTP or WS; revocation closes existing WS", a
     ).status,
     403,
   );
+  const uploadBody = new FormData();
+  uploadBody.append(
+    "file",
+    new Blob(["hello"], { type: "image/png" }),
+    "photo.png",
+  );
+  const upload = await fetch(base + "/codex-api/upload-file", {
+    method: "POST",
+    headers: { cookie },
+    body: uploadBody,
+  });
+  assert.equal(upload.status, 200);
+  assert.equal(await upload.text(), "native-ui");
   assert.equal(
     (
       await fetch(base + "/codex-api/rpc", {
