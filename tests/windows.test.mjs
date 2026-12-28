@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import { join, resolve } from "node:path";
+import { runLauncher } from "../scripts/launcher.mjs";
 import {
   activateDesktop,
   verifyDesktopPort,
@@ -242,3 +245,53 @@ test("child failures retain real exit code; empty output is valid", async () => 
     /CHILD_EXIT_7/,
   );
 });
+
+for (const action of ["start", "pair"]) {
+  test(`Windows ${action} shortcut opens the management panel only for start`, async () => {
+    const root = resolve("fake installation");
+    const dir = resolve("mock private state");
+    const runtime = join(root, "runtime/node.exe");
+    const calls = [];
+    const spawnProcess = (file, args, options) => {
+      const child = new EventEmitter();
+      const call = { file, args, options, unref: false };
+      calls.push(call);
+      child.unref = () => {
+        call.unref = true;
+      };
+      queueMicrotask(() => {
+        child.emit("spawn");
+        child.emit("close", file === runtime && action === "pair" ? 2 : 0);
+      });
+      return child;
+    };
+    const code = await runLauncher({
+      root,
+      dir,
+      action,
+      runtime,
+      spawnProcess,
+    });
+    const start = action === "start";
+    assert.equal(code, start ? 0 : 2);
+    assert.equal(calls.length, start ? 2 : 1);
+    const cli = calls.find((c) => c.file === runtime);
+    assert.equal(cli.options.windowsHide, true);
+    assert.deepEqual(cli.args, [
+      join(root, "dist/cli.mjs"),
+      "--state",
+      dir,
+      action,
+      "--open",
+      ...(start ? ["--supervise"] : []),
+    ]);
+    if (!start) return;
+    const panel = calls.find(
+      (c) => c.file === join(root, "build/RemoteVibe.exe"),
+    );
+    assert.deepEqual(panel.args, ["--state", dir, "--node", runtime]);
+    assert.notEqual(panel.options.windowsHide, true);
+    assert.equal(panel.options.detached, true);
+    assert.equal(panel.unref, true);
+  });
+}
