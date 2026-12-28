@@ -121,6 +121,11 @@ test("recovery checks the current native epoch, refreshes approvals/history and 
   assert(snapshot.ok);
   assert.equal(snapshot.thread.id, "same");
   assert.equal(snapshot.pendingApprovals[0].id, 7);
+  // The simulated driver still returns the parent snapshot when asked for a side chat.
+  const mismatched = await service.recovery("side");
+  assert.equal(mismatched.ok, false);
+  assert.equal(mismatched.code, "snapshot_invalid");
+  assert.equal(mismatched.thread, undefined);
   const firstEpoch = snapshot.epoch;
   driver.state = "disconnected";
   driver.emit("disconnect");

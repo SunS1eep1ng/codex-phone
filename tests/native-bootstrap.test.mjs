@@ -84,6 +84,64 @@ test("native adapter resumes the same thread, reads canonical history and forwar
   await vm.runInContext(createRendererDisposeSource(), context);
   assert.equal(context[name], undefined);
 });
+test("a side chat resumes and sends only to its own thread and refuses a redirected or read-only target", async () => {
+  const calls = [];
+  const child = {
+    id: "side",
+    attachedToThreadId: "parent",
+    canAcceptDirectInput: true,
+  };
+  let thread = child;
+  const manager = {
+    getHostId: () => "local",
+    addApprovalRequestListener() {},
+    addNotificationCallback() {},
+    addTurnCompletedListener() {},
+    addStreamRoleStateCallback() {},
+    async sendRequest(method, params) {
+      calls.push([method, params.threadId]);
+      if (method === "turn/start") return { turn: { id: "answer" } };
+      if (!thread) throw Error("no rollout found for thread id");
+      return { thread };
+    },
+    async getCompleteConversationTurns(id) {
+      calls.push(["history", id]);
+      return [{ id: "side-turn" }];
+    },
+  };
+  const context = vm.createContext({ [name + "_manager"]: manager });
+  await vm.runInContext(createRendererBootstrapSource("binding"), context);
+  const run = (command, params) =>
+    vm.runInContext(createRendererCommandSource(command, params), context);
+  const start = () => run("startTurn", { threadId: "side", input: [] });
+  const rpc = (method) => run("rpc", { method, params: { threadId: "side" } });
+  assert.equal((await rpc("thread/read")).thread.turns[0].id, "side-turn");
+  assert.equal((await start()).turn.id, "answer");
+  assert.deepEqual(calls.splice(0), [
+    ["thread/read", "side"],
+    ["history", "side"],
+    ["thread/resume", "side"],
+    ["turn/start", "side"],
+  ]);
+  thread = { id: "parent" };
+  for (const method of ["thread/read", "thread/resume"])
+    await assert.rejects(rpc(method), /thread_id_mismatch/);
+  await assert.rejects(start(), /thread_id_mismatch/);
+  thread = { ...child, canAcceptDirectInput: false };
+  await assert.rejects(start(), /thread_input_disabled/);
+  assert.deepEqual(calls.splice(0), [
+    ["thread/read", "side"],
+    ["thread/resume", "side"],
+    ["thread/resume", "side"],
+    ["thread/resume", "side"],
+  ]);
+  thread = null;
+  assert.equal((await start()).turn.id, "answer");
+  assert.deepEqual(calls, [
+    ["thread/resume", "side"],
+    ["turn/start", "side"],
+  ]);
+});
 test("lost renderer adapter resets the native connection without replaying a turn", async () => {
   const driver = new NativeDriver({ port: 1 });
   let calls = 0,

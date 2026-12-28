@@ -67,7 +67,7 @@ await writeFile(
   join(root, "dist/upstream/dist/phone-mobile.css"),
   (
     await Promise.all(
-      ["mobile", "activity", "inbox", "live"].map((name) =>
+      ["mobile", "activity", "inbox", "live", "side-chats"].map((name) =>
         readFile(join(root, "src", name + ".css"), "utf8"),
       ),
     )
@@ -76,7 +76,7 @@ await writeFile(
 await build({
   stdin: {
     contents:
-      'import "./mobile.js"; import "./activity.js"; import "./inbox.js"; import "./live.js"; import "./browser-recovery.mjs";',
+      'import "./mobile.js"; import "./activity.js"; import "./inbox.js"; import "./live.js"; import "./side-chats.js"; import "./browser-recovery.mjs";',
     resolveDir: join(root, "src"),
   },
   outfile: join(root, "dist/upstream/dist/phone-recovery.js"),

@@ -169,6 +169,11 @@ export function createRendererBootstrapSource(
       }
       return false;
     };
+    const verifyThread = (threadId, result) => {
+      const thread = result?.thread;
+      if (thread?.id !== undefined && thread.id !== threadId) throw new Error('thread_id_mismatch');
+      return thread;
+    };
     const threadMethodsWithTurns = new Set([
       'thread/read',
       'thread/resume',
@@ -232,11 +237,12 @@ export function createRendererBootstrapSource(
         // The renderer cache can outlive the local app-server process. Resume
         // unconditionally so turn/start always targets a live Desktop thread.
         try {
-          await manager.sendRequest('thread/resume', { threadId }, { priority: 'critical' });
+          const resumed = await manager.sendRequest('thread/resume', { threadId }, { priority: 'critical' });
+          if (verifyThread(threadId, resumed)?.canAcceptDirectInput === false) throw new Error('thread_input_disabled');
         } catch (error) {
           if (!isMissingRolloutError(error)) throw error;
         }
-        return manager.sendRequest('turn/start', params, { priority: 'critical' });
+        return manager.sendRequest('turn/start', { ...params, threadId }, { priority: 'critical' });
       },
       async interruptTurn(params) {
         if (!params || typeof params !== 'object') throw new Error('turn/interrupt params are required.');
@@ -340,6 +346,8 @@ export function createRendererBootstrapSource(
           requestParams = rest;
         }
         const result = await manager.sendRequest(method, requestParams, { priority: 'critical' });
+        if ((method === 'thread/read' || method === 'thread/resume') && params?.threadId !== undefined)
+          verifyThread(params.threadId, result);
         if (method === 'thread/read' && params && params.includeTurns !== false && result && result.thread && typeof manager.getCompleteConversationTurns === 'function') {
           const turns = await manager.getCompleteConversationTurns(params.threadId);
           if (Array.isArray(turns)) result.thread.turns = turns;

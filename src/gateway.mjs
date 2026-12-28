@@ -4,6 +4,7 @@ import { equal } from "./auth.mjs";
 import { createThreadImages } from "./thread-images.mjs";
 import { createHistoryPages } from "./history-pages.mjs";
 import { loadActivityFeed, parseActivityQuery } from "./activity-feed.mjs";
+import { loadSideChats, parseSideChatQuery } from "./side-chats.mjs";
 import { createInbox } from "./inbox.mjs";
 import { createLiveChannel } from "./live.mjs";
 import { verifyControlRequest, controlResponse } from "./control-auth.mjs";
@@ -254,6 +255,25 @@ export function createGateway({
           submission,
         );
         return json(res, result.status, result.body);
+      }
+      if (path === "/phone-api/side-chats") {
+        if (req.method !== "GET")
+          return json(res, 405, { error: "method_not_allowed" });
+        const query = parseSideChatQuery(url.searchParams, config.deviceId);
+        if (query.error) return json(res, query.status, { error: query.error });
+        const data = await loadSideChats(
+          nativeRPC,
+          query.threadId,
+          query.cursor,
+        ).catch((error) => ({
+          error:
+            error?.message === "side_chats_unsupported"
+              ? "side_chats_unsupported"
+              : "side_chats_unavailable",
+        }));
+        if (auth.authorized(req)?.phoneId !== phone.phoneId)
+          return json(res, 401, { error: "phone_not_authorized" });
+        return json(res, data.error ? 503 : 200, data);
       }
       if (path === "/phone-api/activity") {
         if (req.method !== "GET")

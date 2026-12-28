@@ -966,7 +966,7 @@
       refreshSoon();
   });
   window.codexPhoneActivity = {
-    back: close,
+    back: () => window.codexPhoneSideChats?.back() || close(),
     route,
     choose,
     validId,

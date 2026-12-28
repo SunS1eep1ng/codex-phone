@@ -273,7 +273,9 @@ export async function serve(config, dir, dependencies = {}) {
         return { ...base, ok: false, code: "snapshot_unavailable" };
       if (
         !Array.isArray(pending.value) ||
-        (threadId && !Array.isArray(history.value?.thread?.turns))
+        (threadId &&
+          (history.value?.thread?.id !== threadId ||
+            !Array.isArray(history.value.thread.turns)))
       )
         return { ...base, ok: false, code: "snapshot_invalid" };
       return {

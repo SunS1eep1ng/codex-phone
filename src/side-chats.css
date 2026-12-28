@@ -1,0 +1,145 @@
+@media (max-width: 767px) {
+  .content-header.cp-in-side .content-title {
+    display: none;
+  }
+  .content-header button.cp-side-trigger,
+  .content-header button.cp-side-return,
+  dialog.cp-side-sheet button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 40px;
+    border: 0;
+    background: transparent;
+    color: var(--cp-ink);
+    cursor: pointer;
+    font:
+      500 14px/1.4 system-ui,
+      sans-serif;
+  }
+  .content-header button.cp-side-trigger {
+    flex: none;
+    min-height: 34px;
+    border-radius: 18px;
+    padding: 0 11px;
+    font-size: 13px;
+    white-space: nowrap;
+    background: var(--cp-tint);
+  }
+  .content-header button.cp-side-return {
+    flex: 1;
+    min-width: 0;
+    gap: 2px 5px;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    padding: 0;
+    font-size: 12px;
+    color: var(--cp-muted);
+    text-align: left;
+  }
+  .cp-side-return svg {
+    width: 14px;
+    height: 14px;
+  }
+  .cp-side-return strong {
+    grid-column: 1 / -1;
+    color: var(--cp-ink);
+    font-size: 15px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  :root dialog.cp-side-sheet[open] {
+    position: fixed;
+    display: flex;
+    flex-direction: column;
+    inset: auto 0 0;
+    margin: auto auto 0;
+    width: 100%;
+    max-width: 560px;
+    max-height: 76vh;
+    max-height: 76dvh;
+    padding: 10px var(--cp-pad) max(16px, env(safe-area-inset-bottom));
+    background: var(--cp-page);
+    color: var(--cp-ink);
+    border-radius: 24px 24px 0 0;
+    border: 0;
+    box-sizing: border-box;
+    overflow: hidden;
+  }
+  dialog.cp-side-sheet::backdrop {
+    background: rgb(0 0 0 / 36%);
+  }
+  .cp-side-top {
+    display: flex;
+    align-items: center;
+    padding-block: 3px;
+  }
+  .cp-side-top h2 {
+    margin: 0 auto 0 0;
+    font: 650 18px/1.4 system-ui;
+  }
+  .cp-side-top button {
+    width: 40px;
+    justify-content: center;
+    border-radius: 50%;
+  }
+  .cp-side-top button:disabled {
+    opacity: 0.42;
+  }
+  .cp-side-note {
+    margin: 0;
+    padding: 14px 0;
+    color: var(--cp-muted);
+    font-size: 14px;
+  }
+  .cp-side-note:empty,
+  dialog.cp-side-sheet button[hidden] {
+    display: none;
+  }
+  .cp-side-list {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  dialog.cp-side-sheet .cp-side-row {
+    width: 100%;
+    text-align: left;
+    padding: 12px 10px;
+    border-radius: 14px;
+    gap: 12px;
+  }
+  .cp-side-info {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .cp-side-info strong {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    font: 550 15px/1.45 system-ui;
+  }
+  .cp-side-info small {
+    display: block;
+    margin-top: 4px;
+    color: var(--cp-muted);
+    font-weight: 400;
+  }
+  .cp-side-list .cp-pulse-icon {
+    width: 17px;
+    height: 17px;
+    color: var(--cp-muted);
+  }
+  dialog.cp-side-sheet button:is([aria-current], :active) {
+    background: var(--cp-tint);
+  }
+  .cp-side-parent {
+    padding: 0 9px;
+  }
+  .cp-side-more {
+    justify-content: center;
+    margin-top: 6px;
+  }
+}

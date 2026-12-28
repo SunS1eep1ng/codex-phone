@@ -46,6 +46,12 @@ Find **远程vibe** in Start. Enable **登录 Windows 时启动** to launch in t
 2. **On Android**, pair once using **配对手机** (Pair phone) on the PC and **扫码连接** (Scan QR) on the phone. Reopen the app to keep going over Wi-Fi or mobile data.
 3. **Back at your desk**, open the same conversation in Codex and review what changed.
 
+### Continue a Desktop side chat
+
+Open a conversation and tap **Side** in the top right. Choose a side chat to read its history and send a follow-up there. Tap **Main** in the top left to return. The list includes unarchived side chats that Desktop still shows for this conversation, including those created under a previous account. Chats marked **Read only** cannot accept replies.
+
+Use a Windows companion built from the current source for this feature. The original v0.3.1 installer predates it. Reopen the existing v0.3.1 Android app after updating the PC. To start a new side chat, enter `/side` on Desktop, then refresh the list on your phone.
+
 ### Browse the images in a conversation
 
 On Android, open a conversation and tap **••• → All images**. Generated images and uploaded references appear newest first, with up to two transfers at a time. Tap a thumbnail to open the original, then tap again to zoom. Reopening the gallery reuses cached images. Tap **Retry** after an interruption to fill in the gaps.
