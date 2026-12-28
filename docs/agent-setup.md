@@ -60,7 +60,9 @@ node scripts/manage.mjs doctor --json
 
 Use structured fields, not string matching localized shell output. Exit 0 = success, 2 = human action/unfinished readiness, 1 = failed operation. `status` describes service state; `doctor` must confirm native `thread/list`, endpoint identity and rejection of anonymous HTTP and WSS.
 
-If Desktop was launched without loopback CDP, ask the human to exit it **normally**, including the tray icon. The service waits and opens it automatically. It never kills Desktop or a foreign port owner. Old live and new registered Store versions may coexist: reuse a verified official running instance even if its version differs from the installed package.
+If Desktop already has a verified loopback CDP connection, pause and resume the companion independently. Reuse that instance even if the Store has registered a newer version. If Desktop started without the interface, leave the service running and let the user **exit Desktop normally, including the tray icon**, when convenient. Never force-close Desktop or a foreign port owner.
+
+When Desktop is closed, the service uses the official Windows package’s `chatgpt-desktop.exe` app execution alias with loopback parameters. Launching the internal `WindowsApps` copy of `ChatGPT.exe` directly can lose the package identity and lead to a sign-in screen or an empty project list. Check the [activation errors](troubleshooting.md) if the alias fails.
 
 A failed native manager/module/history probe means unsupported Desktop internals. Record the version/error without conversation contents. Stop diagnosis at that boundary; do not silently substitute CLI sessions, independent APIs, credential extraction or source patches.
 

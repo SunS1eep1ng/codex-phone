@@ -1,4 +1,5 @@
 import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import { basename, dirname, join } from "node:path";
 import { lstat, open } from "node:fs/promises";
 import { promisify } from "node:util";
@@ -46,6 +47,26 @@ export async function inventory() {
   );
   return selectDesktop(JSON.parse(raw));
 }
+// Launch through the registered App execution alias. Starting the internal
+// WindowsApps binary directly can lose the package identity and signed-in profile.
+// Resolve only on cold start, never via PATH or a user-supplied executable.
+export async function desktopAlias() {
+  return powershell(String.raw`
+    $ErrorActionPreference='Stop'
+    $pkg=Get-AppxPackage -Name OpenAI.Codex | Where-Object PackageFamilyName -eq 'OpenAI.Codex_2p2nqsd0c76g0' | Sort-Object Version -Descending | Select-Object -First 1
+    if (!$pkg) {return}
+    $app=(Get-AppxPackageManifest -Package $pkg.PackageFullName).Package.Applications.Application |
+      Where-Object { $_.Id -eq 'App' -and ($_.Executable -replace '\\','/') -eq 'app/ChatGPT.exe' }
+    $name='chatgpt-desktop.exe'
+    if ($app.Extensions.Extension.AppExecutionAlias.ExecutionAlias.Alias -notcontains $name) {return}
+    $folder=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) ('Microsoft\WindowsApps\'+$pkg.PackageFamilyName)
+    $file=Get-Item -LiteralPath (Join-Path $folder $name) -Force -ErrorAction SilentlyContinue
+    if ($file -and ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+        $file.Length -eq 0 -and $file.LinkType -notin @('SymbolicLink','Junction')) {
+      $file.FullName
+    }
+  `);
+}
 export async function portOwner(port) {
   if (!port) return null;
   return JSON.parse(
@@ -85,18 +106,25 @@ export async function freePort(preferred = 0) {
 }
 export async function ensureDesktop(
   config,
-  { signal, checkCancelled = async () => {} } = {},
+  {
+    signal,
+    checkCancelled = async () => {},
+    inspect = inventory,
+    verify = verifyDesktopPort,
+    resolveAlias = desktopAlias,
+    spawnDesktop = spawn,
+  } = {},
 ) {
   signal?.throwIfAborted();
   await checkCancelled();
-  const data = await inventory();
+  const data = await inspect();
   signal?.throwIfAborted();
   await checkCancelled();
   for (const p of data.running) {
     const match = /--remote-debugging-port[= ](\d+)/.exec(p.commandLine || "");
     if (match) {
       const port = Number(match[1]);
-      await verifyDesktopPort(port);
+      await verify(port);
       signal?.throwIfAborted();
       config.ports.desktop = port;
       return { ok: true, reused: true, port, path: p.path };
@@ -110,12 +138,21 @@ export async function ensureDesktop(
         "Normally exit Codex, including the tray icon. The companion will reopen it. Do not force-close it.",
       ],
     };
-  const path = config.desktopPath || data.launchPath;
+  const path = data.launchPath;
   if (!path || !officialPath(path))
     return {
       ok: false,
       code: "desktop_not_installed",
       next: ["Install and log in to the official Codex Desktop app."],
+    };
+  const alias = await resolveAlias().catch(() => null);
+  if (!alias)
+    return {
+      ok: false,
+      code: "desktop_activation_unavailable",
+      next: [
+        "Check the chatgpt-desktop.exe app execution alias in Windows Settings and the official Store installation.",
+      ],
     };
   let port;
   try {
@@ -124,17 +161,40 @@ export async function ensureDesktop(
     if (e.code !== "EADDRINUSE") throw e;
     port = await freePort();
   }
-  config.ports.desktop = port;
-  signal?.throwIfAborted();
   await checkCancelled();
-  // Desktop is intentionally visible because this action opens the user's interactive app.
-  const child = spawn(
-    path,
-    [`--remote-debugging-port=${port}`, "--remote-debugging-address=127.0.0.1"],
-    { detached: true, stdio: "ignore", windowsHide: false },
-  );
-  child.on("error", () => {});
-  child.unref();
+  signal?.throwIfAborted();
+  try {
+    // Keep companion-only state, setup tokens and relay proxy out of Desktop.
+    const env = { ...process.env };
+    for (const key of Object.keys(env)) {
+      if (
+        /^CODEX_PHONE_/i.test(key) ||
+        (config.proxy &&
+          /^HTTPS?_PROXY$/i.test(key) &&
+          env[key] === config.proxy)
+      )
+        delete env[key];
+    }
+    const child = spawnDesktop(
+      alias,
+      [
+        `--remote-debugging-port=${port}`,
+        "--remote-debugging-address=127.0.0.1",
+      ],
+      { detached: true, stdio: "ignore", windowsHide: false, env },
+    );
+    await once(child, "spawn");
+    child.unref();
+  } catch {
+    return {
+      ok: false,
+      code: "desktop_activation_failed",
+      next: [
+        "Check the Windows app execution alias and retry. Do not launch the internal ChatGPT.exe directly.",
+      ],
+    };
+  }
+  config.ports.desktop = port;
   return { ok: true, launched: true, port, path };
 }
 export async function panelAvailable(root) {

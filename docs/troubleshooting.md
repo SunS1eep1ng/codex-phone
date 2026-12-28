@@ -17,6 +17,7 @@ For the standalone installer, open **远程vibe → 重新检查**. The three ro
 | `desktop_unreachable` | Check the PC gateway and tunnel. Managed Cloudflare checks for persistent failures. Existing pairing can be retained. |
 | `invalid_gateway` | Check that the HTTPS origin returns device information at `/phone-api/info` and does not redirect to a login page. |
 | Login startup shows a paused service | Choose **开启服务** once. A deliberate pause survives Windows sign-in. |
+| Desktop asks you to sign in again or shows no projects | Launching the internal `WindowsApps` copy of `ChatGPT.exe` directly can lose the Windows package identity. Use a companion build that starts the official package through its `chatgpt-desktop.exe` app execution alias. Check that your usual account and projects appear. |
 
 The [deployment guide](agent-setup.md) shows how to use the bundled runtime for diagnostics. The commands below are for source installations.
 
@@ -29,7 +30,9 @@ The recovery notice never resends a prompt. If a write result is uncertain, chec
 | Symptom/code | Meaning and action |
 |---|---|
 | `service_not_running` / `service_start_failed` | Run start. Inspect private service.log. Check Node version, completed build, directory ACL and saved ports. |
-| `desktop_normal_exit_required` | Official Desktop is running without loopback CDP. Exit normally including tray; service waits and relaunches it. |
+| `desktop_normal_exit_required` | Desktop started without loopback CDP. Leave the service running and exit Desktop normally, including the tray icon, when convenient. The service reopens it with the interface enabled. While that instance is running, you can pause and resume the service independently. |
+| `desktop_activation_unavailable` | Windows cannot find the official `chatgpt-desktop.exe` alias. Check the app execution aliases in Windows Settings and the official app’s Store installation. |
+| `desktop_activation_failed` | Windows could not launch the registered app. Check that the official Start menu entry opens your usual account, then retry through the companion. If it fails again, record the app version and error code. |
 | `desktop_not_installed` | Install and sign in to the official Windows app. Do not substitute Codex CLI. |
 | `desktop_port_owner_invalid` | Port owner is not an official loopback-only Desktop process. Never kill it; inspect configuration and actual running app versions. |
 | `UNSUPPORTED_DESKTOP_*` / manager/history error | Internal interface changed or no compatible local manager. Report app version and sanitized error. Maintainers own compatibility changes; do not patch installed application code. |

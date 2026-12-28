@@ -236,6 +236,22 @@ test("unconfigured and invalid relay settings never start a service or display e
   assert.equal(result.canStop, false);
 });
 
+test("desktop activation errors give specific advice without asking to exit Codex", async (t) => {
+  const f = await fixture(t);
+  await f.listen();
+  for (const [code, advice] of [
+    ["desktop_activation_unavailable", /chatgpt-desktop\.exe/],
+    ["desktop_activation_failed", /开始菜单/],
+  ]) {
+    f.desktop = { ok: false, code };
+    const result = await f.run("doctor");
+    assert.equal(result.ok, false);
+    assert.equal(result.code, code);
+    assert.match(result.message, advice);
+    assert.doesNotMatch(result.message, /退出/);
+  }
+});
+
 test("doctor only reports ready after native thread/list and relay authentication checks", async (t) => {
   const f = await fixture(t);
   await f.listen();
