@@ -62,7 +62,7 @@ node scripts/manage.mjs doctor --json
 
 如果已验证官方桌面实例的本机回环接口（CDP），可以单独暂停、恢复远程vibe。即使 Store 已注册新版本，也复用这个实例。如果当前实例没开启接口，保持服务运行，等用户方便时**正常退出一次 Codex，包括托盘**。不要强制关闭应用或结束其他端口的进程。
 
-Codex 退出后，服务会通过官方 Windows 应用包注册的应用执行别名 `chatgpt-desktop.exe`，带上本机回环参数启动。直接运行 `WindowsApps` 内部的 `ChatGPT.exe` 可能丢失程序包身份，导致卡在登录页或项目列表为空。启动失败时查看[排错指南](troubleshooting.zh-CN.md)中的启动错误码。
+原版 v0.3.1 Windows 安装包尚未包含此修复。更新后，Codex 退出时，服务通过 `IApplicationActivationManager` 激活开始菜单注册的 `OpenAI.Codex_2p2nqsd0c76g0!App`，并附上本机回环参数。避免直接运行包内 EXE 或使用 `chatgpt-desktop.exe` 别名。即使程序包身份相同，别名也可能打开另一份用户配置。先核对原账号和项目，再检查原生 `thread/list`。启动错误码见[排错指南](troubleshooting.zh-CN.md)。
 
 原生模块、manager 或历史检查失败时，报告不兼容的版本和不含会话内容的错误。不能替换成 CLI 会话、独立模型 API、提取凭证或临时补丁来绕过。
 

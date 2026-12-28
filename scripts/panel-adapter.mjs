@@ -66,9 +66,11 @@ const messages = new Map(
     desktop_normal_exit_required:
       "请正常退出 Codex 和托盘图标，服务会自动重新打开它。",
     desktop_activation_unavailable:
-      "找不到官方 Codex 启动入口。请在 Windows 设置的「应用执行别名」中检查 chatgpt-desktop.exe 是否已启用。",
+      "找不到 ChatGPT 的开始菜单注册入口，请在 Microsoft Store 检查官方应用。",
     desktop_activation_failed:
       "Windows 未能启动官方 Codex。请先从开始菜单确认官方应用能正常打开，再回到远程vibe 检查连接。",
+    desktop_profile_mismatch:
+      "检测到旧入口打开的独立窗口。请只关闭空白登录窗口，保留原账号，无需重新登录。",
     desktop_not_installed: "请先安装并登录官方 Codex 桌面应用。",
     desktop_port_owner_invalid: "Codex 本机端口归属异常，请先检查桌面应用。",
     desktop_starting: "正在等待 Codex 桌面应用就绪。",

@@ -62,7 +62,7 @@ Use structured fields, not string matching localized shell output. Exit 0 = succ
 
 If Desktop already has a verified loopback CDP connection, pause and resume the companion independently. Reuse that instance even if the Store has registered a newer version. If Desktop started without the interface, leave the service running and let the user **exit Desktop normally, including the tray icon**, when convenient. Never force-close Desktop or a foreign port owner.
 
-When Desktop is closed, the service uses the official Windows package’s `chatgpt-desktop.exe` app execution alias with loopback parameters. Launching the internal `WindowsApps` copy of `ChatGPT.exe` directly can lose the package identity and lead to a sign-in screen or an empty project list. Check the [activation errors](troubleshooting.md) if the alias fails.
+The original v0.3.1 Windows installer predates this fix. With the updated companion, once Desktop exits, the service calls `IApplicationActivationManager` with the registered Start menu ID `OpenAI.Codex_2p2nqsd0c76g0!App` and loopback parameters. Avoid the internal EXE and the `chatgpt-desktop.exe` alias. The alias can open a separate profile even under the same package identity. Verify the usual account and projects, then check native `thread/list`. See [activation errors](troubleshooting.md).
 
 A failed native manager/module/history probe means unsupported Desktop internals. Record the version/error without conversation contents. Stop diagnosis at that boundary; do not silently substitute CLI sessions, independent APIs, credential extraction or source patches.
 

@@ -1,5 +1,4 @@
-import { execFile, spawn } from "node:child_process";
-import { once } from "node:events";
+import { execFile } from "node:child_process";
 import { basename, dirname, join } from "node:path";
 import { lstat, open } from "node:fs/promises";
 import { promisify } from "node:util";
@@ -7,7 +6,7 @@ import net from "node:net";
 import { pathKey, PhoneError, readJSON, saveJSON } from "./state.mjs";
 import { readActiveInstallation } from "../scripts/install-pointer.mjs";
 const exec = promisify(execFile);
-export async function powershell(script, args = []) {
+export async function powershell(script, args = [], { signal } = {}) {
   const { stdout } = await exec(
     "powershell.exe",
     [
@@ -20,7 +19,7 @@ export async function powershell(script, args = []) {
       "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);" + script,
       ...args,
     ],
-    { windowsHide: true, timeout: 30000, maxBuffer: 4 * 1024 * 1024 },
+    { windowsHide: true, timeout: 30000, maxBuffer: 4 * 1024 * 1024, signal },
   );
   return stdout.trim();
 }
@@ -47,36 +46,92 @@ export async function inventory() {
   );
   return selectDesktop(JSON.parse(raw));
 }
-// Launch through the registered App execution alias. Starting the internal
-// WindowsApps binary directly can lose the package identity and signed-in profile.
-// Resolve only on cold start, never via PATH or a user-supplied executable.
-export async function desktopAlias() {
-  return powershell(String.raw`
-    $ErrorActionPreference='Stop'
-    $pkg=Get-AppxPackage -Name OpenAI.Codex | Where-Object PackageFamilyName -eq 'OpenAI.Codex_2p2nqsd0c76g0' | Sort-Object Version -Descending | Select-Object -First 1
-    if (!$pkg) {return}
-    $app=(Get-AppxPackageManifest -Package $pkg.PackageFullName).Package.Applications.Application |
-      Where-Object { $_.Id -eq 'App' -and ($_.Executable -replace '\\','/') -eq 'app/ChatGPT.exe' }
-    $name='chatgpt-desktop.exe'
-    if ($app.Extensions.Extension.AppExecutionAlias.ExecutionAlias.Alias -notcontains $name) {return}
-    $folder=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) ('Microsoft\WindowsApps\'+$pkg.PackageFamilyName)
-    $file=Get-Item -LiteralPath (Join-Path $folder $name) -Force -ErrorAction SilentlyContinue
-    if ($file -and ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
-        $file.Length -eq 0 -and $file.LinkType -notin @('SymbolicLink','Junction')) {
-      $file.FullName
+// Activate the registered Start menu application. The execution alias can have
+// the right package identity but select an entirely different Electron profile.
+const appId = "OpenAI.Codex_2p2nqsd0c76g0!App";
+const registration = String.raw`
+  $ErrorActionPreference='Stop'
+  $id='${appId}'
+  $pkg=Get-AppxPackage -Name OpenAI.Codex |
+    Where-Object PackageFamilyName -eq ($id.Split('!')[0]) |
+    Sort-Object Version -Descending | Select-Object -First 1
+  if (!$pkg) {return}
+  $app=(Get-AppxPackageManifest -Package $pkg.PackageFullName).Package.Applications.Application |
+    Where-Object { ($pkg.PackageFamilyName+'!'+$_.Id) -eq $id -and ($_.Executable -replace '\\','/') -eq 'app/ChatGPT.exe' }
+  if (!$app) {return}
+  Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+namespace RemoteVibe {
+  [ComImport, Guid("45BA127D-10A8-46EA-8AB7-56EA9078943C")]
+  public class ActivationManager {}
+  [ComImport, Guid("2E941141-7F97-4756-BA1D-9DECDE894A3D"),
+   InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  public interface IApplicationActivationManager {
+    [PreserveSig] int ActivateApplication(
+      [MarshalAs(UnmanagedType.LPWStr)] string appUserModelId,
+      [MarshalAs(UnmanagedType.LPWStr)] string arguments,
+      uint options, out uint processId);
+  }
+  public class Desktop {
+    readonly IApplicationActivationManager manager =
+      (IApplicationActivationManager)new ActivationManager();
+    public uint Activate(string id, string args) {
+      uint pid;
+      const uint NoErrorUI = 2;
+      Marshal.ThrowExceptionForHR(manager.ActivateApplication(id, args, NoErrorUI, out pid));
+      return pid;
     }
-  `);
+  }
+}
+'@
+  $manager=[RemoteVibe.Desktop]::new()
+`;
+
+export async function activateDesktop(port, signal, run = powershell) {
+  if (!Number.isInteger(port) || port < 1 || port > 65535)
+    throw new PhoneError("desktop_activation_failed");
+  const output = await run(
+    registration +
+      `
+      if (Get-Process -Name ChatGPT -ErrorAction SilentlyContinue | Where-Object { $_.Path -like '*\\WindowsApps\\OpenAI.Codex_*\\app\\ChatGPT.exe' }) { 'busy'; return }
+      $manager.Activate($id, '--remote-debugging-port=${port} --remote-debugging-address=127.0.0.1')
+    `,
+    [],
+    { signal },
+  );
+  if (!output) throw new PhoneError("desktop_activation_unavailable");
+  if (output === "busy") throw new PhoneError("desktop_starting");
+  const pid = Number(output);
+  if (!Number.isSafeInteger(pid) || pid < 1)
+    throw new PhoneError("desktop_activation_failed");
+  return pid;
+}
+
+function aliasProfile(commandLine) {
+  return /^\s*"?(?:[^"]*[\\/])?chatgpt-desktop\.exe"?(?:\s|$)/i.test(
+    commandLine || "",
+  );
 }
 export async function portOwner(port) {
   if (!port) return null;
   return JSON.parse(
-    await powershell(
-      `$items=@(Get-NetTCPConnection -State Listen -LocalPort ${Number(port)} -ErrorAction SilentlyContinue | ForEach-Object {$p=Get-CimInstance Win32_Process -Filter ('ProcessId='+$_.OwningProcess);@{pid=$p.ProcessId;path=$p.ExecutablePath;address=$_.LocalAddress}});ConvertTo-Json -InputObject $items -Compress`,
-    ),
+    await powershell(String.raw`
+      $items=@(Get-NetTCPConnection -State Listen -LocalPort ${Number(port)} -ErrorAction SilentlyContinue | ForEach-Object {
+        $p=Get-CimInstance Win32_Process -Filter ('ProcessId='+$_.OwningProcess)
+        $other=$false
+        if ($p.Name -eq 'ChatGPT.exe') {
+          $children=Get-CimInstance Win32_Process -Filter ("Name='ChatGPT.exe' AND ParentProcessId="+$p.ProcessId)
+          $other=[bool]($children.CommandLine -match '--user-data-dir[= ].*?\\Codex\\web\\chatgpt-desktop(?=["\s]|$)')
+        }
+        @{pid=$p.ProcessId;path=$p.ExecutablePath;address=$_.LocalAddress;otherProfile=$other;commandLine=if ($p.Name -eq 'ChatGPT.exe') {$p.CommandLine}}
+      })
+      ConvertTo-Json -InputObject $items -Compress
+    `),
   );
 }
-export async function verifyDesktopPort(port) {
-  const owners = await portOwner(port);
+export async function verifyDesktopPort(port, lookup = portOwner) {
+  const owners = await lookup(port);
   const owner = owners?.[0];
   if (
     !owner ||
@@ -92,6 +147,8 @@ export async function verifyDesktopPort(port) {
       "Desktop debug port must belong to an official loopback-only Desktop instance.",
       ["Run doctor; do not kill another process."],
     );
+  if (owner.otherProfile || aliasProfile(owner.commandLine))
+    throw new PhoneError("desktop_profile_mismatch");
   return owner;
 }
 export async function freePort(preferred = 0) {
@@ -111,8 +168,7 @@ export async function ensureDesktop(
     checkCancelled = async () => {},
     inspect = inventory,
     verify = verifyDesktopPort,
-    resolveAlias = desktopAlias,
-    spawnDesktop = spawn,
+    activate = activateDesktop,
   } = {},
 ) {
   signal?.throwIfAborted();
@@ -120,16 +176,33 @@ export async function ensureDesktop(
   const data = await inspect();
   signal?.throwIfAborted();
   await checkCancelled();
+  let wrongProfile = false;
   for (const p of data.running) {
+    // Chromium children inherit the port but do not own the listener.
+    if (/(?:^|\s)--type[= ]/i.test(p.commandLine || "")) continue;
+    if (aliasProfile(p.commandLine)) {
+      wrongProfile = true;
+      continue;
+    }
     const match = /--remote-debugging-port[= ](\d+)/.exec(p.commandLine || "");
     if (match) {
       const port = Number(match[1]);
-      await verify(port);
+      const owner = await verify(port);
+      if (owner?.pid && owner.pid !== p.pid)
+        throw new PhoneError("desktop_port_owner_invalid");
       signal?.throwIfAborted();
       config.ports.desktop = port;
       return { ok: true, reused: true, port, path: p.path };
     }
   }
+  if (wrongProfile)
+    return {
+      ok: false,
+      code: "desktop_profile_mismatch",
+      next: [
+        "Close only the empty window opened via the app execution alias. Keep your normal profile signed in.",
+      ],
+    };
   if (data.running.length)
     return {
       ok: false,
@@ -145,15 +218,6 @@ export async function ensureDesktop(
       code: "desktop_not_installed",
       next: ["Install and log in to the official Codex Desktop app."],
     };
-  const alias = await resolveAlias().catch(() => null);
-  if (!alias)
-    return {
-      ok: false,
-      code: "desktop_activation_unavailable",
-      next: [
-        "Check the chatgpt-desktop.exe app execution alias in Windows Settings and the official Store installation.",
-      ],
-    };
   let port;
   try {
     port = await freePort(config.ports.desktop);
@@ -164,38 +228,24 @@ export async function ensureDesktop(
   await checkCancelled();
   signal?.throwIfAborted();
   try {
-    // Keep companion-only state, setup tokens and relay proxy out of Desktop.
-    const env = { ...process.env };
-    for (const key of Object.keys(env)) {
-      if (
-        /^CODEX_PHONE_/i.test(key) ||
-        (config.proxy &&
-          /^HTTPS?_PROXY$/i.test(key) &&
-          env[key] === config.proxy)
-      )
-        delete env[key];
-    }
-    const child = spawnDesktop(
-      alias,
-      [
-        `--remote-debugging-port=${port}`,
-        "--remote-debugging-address=127.0.0.1",
-      ],
-      { detached: true, stdio: "ignore", windowsHide: false, env },
-    );
-    await once(child, "spawn");
-    child.unref();
-  } catch {
+    const pid = await activate(port, signal);
+    config.ports.desktop = port;
+    return { ok: true, launched: true, port, path, pid };
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (error.code === "desktop_starting")
+      return { ok: false, code: "desktop_starting" };
     return {
       ok: false,
-      code: "desktop_activation_failed",
+      code:
+        error.code === "desktop_activation_unavailable"
+          ? error.code
+          : "desktop_activation_failed",
       next: [
-        "Check the Windows app execution alias and retry. Do not launch the internal ChatGPT.exe directly.",
+        "Check the official ChatGPT entry in the Windows Start menu. Do not launch the internal executable or its execution alias.",
       ],
     };
   }
-  config.ports.desktop = port;
-  return { ok: true, launched: true, port, path };
 }
 export async function panelAvailable(root) {
   const file = join(root, "build", "RemoteVibe.exe");

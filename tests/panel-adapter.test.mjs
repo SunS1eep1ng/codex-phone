@@ -240,8 +240,9 @@ test("desktop activation errors give specific advice without asking to exit Code
   const f = await fixture(t);
   await f.listen();
   for (const [code, advice] of [
-    ["desktop_activation_unavailable", /chatgpt-desktop\.exe/],
+    ["desktop_activation_unavailable", /Microsoft Store/],
     ["desktop_activation_failed", /开始菜单/],
+    ["desktop_profile_mismatch", /只关闭空白登录窗口/],
   ]) {
     f.desktop = { ok: false, code };
     const result = await f.run("doctor");

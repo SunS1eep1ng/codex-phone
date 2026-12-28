@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { EventEmitter } from "node:events";
 import {
+  activateDesktop,
+  verifyDesktopPort,
   selectDesktop,
   officialPath,
   freePort,
@@ -28,107 +29,204 @@ const alias =
   "C:\\Local\\Microsoft\\WindowsApps\\OpenAI.Codex_2p2nqsd0c76g0\\chatgpt-desktop.exe";
 const cold = {
   inspect: async () => selectDesktop({ running: [], installed: [newer] }),
-  resolveAlias: async () => alias,
 };
-test("cold start uses the packaged alias and subsequent service starts reuse Desktop", async () => {
+const app = (pid, port, exe = `"${newer}"`) => ({
+  path: newer,
+  pid,
+  commandLine: port ? `${exe} --remote-debugging-port=${port}` : exe,
+});
+const alreadyRunning = (running) => ({
+  inspect: async () => selectDesktop({ running, installed: [newer] }),
+  verify: async () => assert.fail("must not probe a different profile"),
+  activate: async () => assert.fail("must not launch another instance"),
+});
+test("Store activation addresses the Start menu application and only requests a loopback port", async () => {
+  const { signal } = new AbortController();
+  let script;
+  const pid = await activateDesktop(
+    45678,
+    signal,
+    async (source, args, options) => {
+      script = source;
+      assert.deepEqual(args, []);
+      assert.equal(options.signal, signal);
+      return "1234";
+    },
+  );
+  assert.equal(pid, 1234);
+  assert.match(script, /OpenAI\.Codex_2p2nqsd0c76g0!App/);
+  assert.match(script, /\.ActivateApplication\(/);
+  assert.match(script, /--remote-debugging-port=45678\b/);
+  assert.match(script, /--remote-debugging-address=127\.0\.0\.1\b/);
+  assert.doesNotMatch(
+    script,
+    /chatgpt-desktop\.exe|--user-data-dir|Start-Process/i,
+  );
+});
+test("activation rejects an invalid port, missing registration or invalid PID and defers to a racing Desktop", async () => {
+  for (const port of [0, 65536, "45678"]) {
+    await assert.rejects(
+      activateDesktop(port, undefined, async () =>
+        assert.fail("invalid port reached Windows"),
+      ),
+      { code: "desktop_activation_failed" },
+    );
+  }
+  for (const [output, code] of [
+    ["", "desktop_activation_unavailable"],
+    ["busy", "desktop_starting"],
+    ["0", "desktop_activation_failed"],
+    ["invalid", "desktop_activation_failed"],
+  ]) {
+    await assert.rejects(
+      activateDesktop(45678, undefined, async () => output),
+      { code },
+    );
+  }
+});
+test("cold start activates the registered application once and subsequent service starts reuse Desktop", async () => {
   const config = { ports: { desktop: 0 }, desktopPath: old };
-  let launch,
-    detached = false;
+  const { signal } = new AbortController();
+  const calls = [];
   const first = await ensureDesktop(config, {
     ...cold,
-    spawnDesktop(file, args, options) {
-      launch = { file, args, options };
-      const child = new EventEmitter();
-      child.unref = () => {
-        detached = true;
-      };
-      queueMicrotask(() => child.emit("spawn"));
-      return child;
+    signal,
+    activate: async (port, observed) => {
+      calls.push([port, observed]);
+      return 1234;
     },
   });
   assert.equal(first.launched, true);
-  assert.equal(launch.file, alias);
-  assert.equal(detached, true);
-  assert.equal(launch.options.detached, true);
-  assert.equal(launch.options.windowsHide, false);
-  assert.equal(
-    Object.keys(launch.options.env).some((k) => /^CODEX_PHONE_/i.test(k)),
-    false,
-  );
+  assert.equal(first.pid, 1234);
   assert.ok(first.port > 0);
-  assert.deepEqual(launch.args, [
-    `--remote-debugging-port=${first.port}`,
-    "--remote-debugging-address=127.0.0.1",
-  ]);
-  const running = [{ path: newer, commandLine: launch.args.join(" ") }];
+  assert.deepEqual(calls, [[first.port, signal]]);
+  assert.equal(config.ports.desktop, first.port);
+  const running = [app(first.pid, first.port)];
   for (let i = 0; i < 3; i++) {
     const next = await ensureDesktop(config, {
-      inspect: async () => selectDesktop({ running, installed: [newer] }),
-      verify: async (port) => assert.equal(port, first.port),
-      resolveAlias: async () => assert.fail("must not relaunch"),
-      spawnDesktop: () => assert.fail("must not spawn"),
+      ...alreadyRunning(running),
+      verify: async (port) => {
+        assert.equal(port, first.port);
+        return { pid: first.pid };
+      },
     });
     assert.equal(next.reused, true);
     assert.equal(next.port, first.port);
   }
 });
 test("ordinary running Desktop stays open without launching a second profile", async () => {
-  let launches = 0;
   const result = await ensureDesktop(
     { ports: { desktop: 0 } },
-    {
-      ...cold,
-      inspect: async () => ({ running: [{ path: newer, commandLine: newer }] }),
-      spawnDesktop: () => {
-        launches++;
-      },
-    },
+    alreadyRunning([app(1)]),
   );
-  assert.equal(launches, 0);
   assert.equal(result.code, "desktop_normal_exit_required");
 });
-test("missing alias and asynchronous activation errors never fall back to the internal executable", async () => {
-  for (const found of [false, true]) {
-    const files = [];
+test("an alias launch with a valid official path and port is still a separate profile", async () => {
+  for (const executable of [
+    "chatgpt-desktop.exe",
+    '"chatgpt-desktop.exe"',
+    alias,
+    `"${alias}"`,
+  ]) {
     const config = { ports: { desktop: 0 } };
-    const result = await ensureDesktop(config, {
-      ...cold,
-      resolveAlias: async () => (found ? alias : ""),
-      spawnDesktop(file) {
-        files.push(file);
-        const child = new EventEmitter();
-        queueMicrotask(() =>
-          child.emit("error", new Error("activation failed")),
-        );
-        return child;
-      },
-    });
-    assert.equal(result.ok, false);
-    assert.equal(
-      result.code,
-      found ? "desktop_activation_failed" : "desktop_activation_unavailable",
+    const result = await ensureDesktop(
+      config,
+      alreadyRunning([
+        app(1, 45678, executable),
+        app(2, 45678, `"${newer}" --type=renderer`),
+        app(3),
+      ]),
     );
-    assert.deepEqual(files, found ? [alias] : []);
+    assert.equal(result.code, "desktop_profile_mismatch");
     assert.equal(config.ports.desktop, 0);
   }
 });
-test("a stop while Windows resolves the alias prevents a late desktop launch", async () => {
+test("direct native reconnect rejects the alias and its profile reported by a child", async () => {
+  const owner = { ...app(1, 45678), address: "127.0.0.1" };
+  for (const other of [{ commandLine: alias }, { otherProfile: true }]) {
+    await assert.rejects(
+      verifyDesktopPort(45678, async () => [{ ...owner, ...other }]),
+      {
+        code: "desktop_profile_mismatch",
+      },
+    );
+  }
+  assert.equal(await verifyDesktopPort(45678, async () => [owner]), owner);
+});
+test("when both profiles have ports, only the non-alias application is verified", async () => {
+  const config = { ports: { desktop: 45678 } };
+  const checked = [];
+  const result = await ensureDesktop(config, {
+    ...alreadyRunning([app(1, 45678, `"${alias}"`), app(2, 45679)]),
+    verify: async (port) => {
+      checked.push(port);
+      return { pid: 2 };
+    },
+  });
+  assert.equal(result.reused, true);
+  assert.deepEqual(checked, [45679]);
+  assert.equal(config.ports.desktop, 45679);
+});
+test("a different port owner cannot be substituted for the selected application", async () => {
+  const config = { ports: { desktop: 0 } };
+  await assert.rejects(
+    ensureDesktop(config, {
+      ...alreadyRunning([app(2, 45678)]),
+      verify: async () => ({ pid: 1 }),
+    }),
+    { code: "desktop_port_owner_invalid" },
+  );
+  assert.equal(config.ports.desktop, 0);
+});
+test("unavailable registration and activation failures never fall back to the internal executable", async () => {
+  for (const [error, code] of [
+    [
+      Object.assign(new Error(), { code: "desktop_activation_unavailable" }),
+      "desktop_activation_unavailable",
+    ],
+    [new Error("activation failed"), "desktop_activation_failed"],
+    [
+      Object.assign(new Error(), { code: "desktop_starting" }),
+      "desktop_starting",
+    ],
+  ]) {
+    const config = { ports: { desktop: 0 } };
+    let attempts = 0;
+    const result = await ensureDesktop(config, {
+      ...cold,
+      activate: async () => {
+        attempts++;
+        throw error;
+      },
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.code, code);
+    assert.equal(attempts, 1);
+    assert.equal(config.ports.desktop, 0);
+  }
+});
+test("a stop before activation prevents a late Desktop launch", async () => {
   const lifetime = new AbortController();
+  let checks = 0,
+    launches = 0;
   await assert.rejects(
     ensureDesktop(
       { ports: { desktop: 0 } },
       {
         ...cold,
         signal: lifetime.signal,
-        resolveAlias: async () => {
-          lifetime.abort();
-          return alias;
+        checkCancelled: async () => {
+          if (++checks === 3) lifetime.abort();
         },
-        spawnDesktop: () => assert.fail("must not spawn after stop"),
+        activate: async () => {
+          launches++;
+          return 1234;
+        },
       },
     ),
     { name: "AbortError" },
   );
+  assert.equal(launches, 0);
 });
 test("occupied ports are rejected, never killed", async () => {
   const net = await import("node:net");

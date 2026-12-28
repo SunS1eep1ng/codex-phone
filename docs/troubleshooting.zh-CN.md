@@ -15,7 +15,7 @@
 | `desktop_unreachable` | 检查本机网关和隧道。托管的 Cloudflare 通道会检查持续故障，保留手机原配对 |
 | `invalid_gateway` | 检查 HTTPS 入口的 `/phone-api/info` 能否返回设备信息，排除其他登录页或重定向 |
 | 登录 Windows 后服务仍暂停 | 手动暂停会保留，点「开启服务」恢复 |
-| Codex 卡在登录页或项目列表为空 | 直接运行 `WindowsApps` 内部的 `ChatGPT.exe` 可能丢失 Windows 程序包身份。使用支持官方应用执行别名 `chatgpt-desktop.exe` 的远程vibe 版本启动，核对原账号和项目是否出现 |
+| Codex 卡在登录页或项目列表为空 | 为避免选错同名入口，按 **Win+R**，运行 `shell:AppsFolder\OpenAI.Codex_2p2nqsd0c76g0!App`，核对原账号和项目。这样直接打开可能没有手机接口。要连接手机，请使用支持开始菜单注册入口的远程vibe 版本。原版 v0.3.1 Windows 安装包尚未包含此修复 |
 
 使用独立安装包可按[部署指南](agent-setup.zh-CN.md)调用内置运行环境诊断。下文的仓库命令供源码用户使用。
 
@@ -31,8 +31,9 @@
 |---|---|
 | `service_not_running`／`service_start_failed` | 运行 start，检查私有 service.log、Node 版本、构建是否完成、目录权限及保存的端口。 |
 | `desktop_normal_exit_required` | 当前 Codex 未开启本机回环接口（CDP）。保持服务运行，等方便时正常退出一次 Codex，包括托盘。服务会带上接口参数重新打开它。只要这个实例仍在运行，就能单独暂停、恢复服务。 |
-| `desktop_activation_unavailable` | Windows 找不到官方应用执行别名 `chatgpt-desktop.exe`。检查 Windows 设置中的「应用执行别名」和 Microsoft Store 中的官方应用安装状态。 |
-| `desktop_activation_failed` | Windows 启动已注册应用失败。先从开始菜单的官方入口确认能进入原账号，再通过远程vibe 重试。若仍失败，记录桌面版本和错误码。 |
+| `desktop_activation_unavailable` | Windows 找不到官方应用的开始菜单注册入口。检查当前 Windows 用户的 Microsoft Store 安装状态。 |
+| `desktop_activation_failed` | Windows 未能激活已注册的应用。先验证上面的 **Win+R** 入口，再通过远程vibe 重试。若仍失败，记录桌面版本和错误码。 |
+| `desktop_profile_mismatch` | `chatgpt-desktop.exe` 别名可能打开另一份用户配置。先只正常关闭确认由别名启动的空白窗口。不要退出原账号，也不要复制登录文件。 |
 | `desktop_not_installed` | 安装并登录官方 Windows 应用，不要用 CLI 替代。 |
 | `desktop_port_owner_invalid` | 端口不属于官方回环实例；不能结束它，检查真实运行版本与配置。 |
 | `UNSUPPORTED_DESKTOP_*`／manager 或历史错误 | 内部接口改变或没有兼容的本地 manager。提供版本和脱敏错误，由项目维护兼容性，不临时修改官方程序。 |
