@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.3 — Mobile model picker / 手机模型选择 (unreleased)
+
+- Load models and reasoning levels from Desktop, including Ultra and Persistent where supported. Save choices per chat and apply them to the next turn.
+- 修复手机模型列表缺失和推理档位不全。按电脑实际支持情况显示 Ultra 和 Persistent，主会话和侧聊分别保存选择。
+
 ## 0.3.2 — Android reminders / 安卓待办通知 (unreleased)
 
 - Opt in to Android notifications for questions and approvals. Tap to review the current request or inbox. The app uses the existing v0.3.1 gateway and falls back to HTTPS checks if the live socket disconnects.

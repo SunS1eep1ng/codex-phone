@@ -46,9 +46,13 @@ Find **远程vibe** in Start. Enable **登录 Windows 时启动** to launch in t
 2. **On Android**, pair once using **配对手机** (Pair phone) on the PC and **扫码连接** (Scan QR) on the phone. Reopen the app to keep going over Wi-Fi or mobile data.
 3. **Back at your desk**, open the same conversation in Codex and review what changed.
 
+### Switch models on your phone
+
+In Android v0.3.3, tap **Model & reasoning** or the current model below the composer. Choose a model and reasoning level, then tap **Apply**. Desktop supplies the list, including Ultra and Persistent on supported models. Your choice applies to the next message, stays separate for each chat and side chat, and leaves Plan mode unchanged. The v0.3.1 APK above lacks this picker.
+
 ### Get notified when Codex needs a decision
 
-Use **Android v0.3.2** with a v0.3.1 or newer PC gateway. The current source includes background reminders. The v0.3.1 APK linked above supports foreground alerts only. Install an update signed by the same key over your existing app to keep your pairing.
+Use **Android v0.3.2 or newer** with a v0.3.1 or newer PC gateway. The current source includes background reminders. The v0.3.1 APK linked above supports foreground alerts only. Install an update signed by the same key over your existing app to keep your pairing.
 
 1. Choose **Enable** when prompted and allow notifications. Use **••• → Reminders** to enable, test or turn them off. An ongoing notification shows connection status.
 2. Lock the phone or switch apps. When Codex requests an answer, command approval, file change or permissions, tap the notification to review it. Multiple requests open the inbox together. A decision on the PC clears the corresponding reminder after sync.

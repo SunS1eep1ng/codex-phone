@@ -1,0 +1,208 @@
+/* Shared by the gateway and the APK, including previous paired gateways. */
+.thread-composer-controls.cp-model-ready
+  > .composer-dropdown.thread-composer-control {
+  display: none !important;
+}
+.cp-model-trigger,
+.cp-model-sheet button {
+  color: inherit;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  font:
+    500 14px/1.35 system-ui,
+    sans-serif;
+}
+.thread-composer-controls .cp-model-trigger {
+  padding: 0 4px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  text-align: left;
+  min-height: 40px;
+  min-width: 0;
+  flex: 0 1 auto;
+  color: var(--cp-ink, #202123);
+  font-size: 13px;
+  letter-spacing: -0.15px;
+  column-gap: 7px;
+}
+.cp-model-trigger span,
+.cp-model-trigger small {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  grid-column: 1;
+}
+.cp-model-trigger small {
+  font-size: 11px;
+  color: var(--cp-muted, #63666b);
+}
+.cp-model-trigger:after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-right: 1.5px solid;
+  border-bottom: 1.5px solid;
+  transform: rotate(45deg);
+  grid-column: 2;
+  grid-row: 1/-1;
+  opacity: 0.6;
+  margin-right: 3px;
+}
+.cp-model-trigger:has(small) {
+  grid-template-rows: 1fr 1fr;
+}
+.cp-model-trigger:has(small) span {
+  align-self: end;
+}
+.cp-model-trigger small {
+  align-self: start;
+}
+:root dialog.cp-model-sheet[open] {
+  position: fixed;
+  inset: auto 0 0;
+  margin: auto auto 0;
+  padding: 12px var(--cp-pad, 16px) max(14px, env(safe-area-inset-bottom));
+  width: min(100%, 540px);
+  max-width: 100%;
+  max-height: 90vh;
+  max-height: 90dvh;
+  border: none;
+  border-radius: 24px 24px 0 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--cp-page, #fff);
+  color: var(--cp-ink, #202123);
+}
+.cp-model-sheet::backdrop {
+  background: #0006;
+}
+.cp-model-sheet header,
+.cp-model-sheet footer,
+.cp-model-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-shrink: 0;
+}
+.cp-model-sheet h2 {
+  font: 650 18px system-ui;
+  margin: 0;
+}
+.cp-model-sheet header button {
+  display: grid;
+  place-items: center;
+  min-width: 40px;
+  height: 40px;
+}
+.cp-model-sheet header svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
+.cp-model-sheet section {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.cp-model-list {
+  margin-top: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 84px;
+  max-height: 42vh;
+}
+.cp-model-sheet button.cp-model-row {
+  padding: 0 12px;
+  width: 100%;
+  min-height: 44px;
+  border-radius: 12px;
+  text-align: left;
+}
+.cp-model-row span {
+  overflow-wrap: anywhere;
+  flex: 1;
+}
+.cp-model-row small {
+  color: var(--cp-muted, #63666b);
+  font-size: 12px;
+}
+.cp-model-row:after {
+  content: "";
+  width: 12px;
+  height: 6px;
+  border: solid transparent;
+  border-width: 0 0 2px 2px;
+  transform: rotate(-45deg);
+  margin-bottom: 4px;
+}
+.cp-model-row[aria-pressed="true"]:after {
+  border-color: currentColor;
+}
+.cp-model-row[aria-pressed="true"],
+.cp-model-row:active {
+  background: var(--cp-tint, #f3f3f4);
+}
+.cp-model-sheet h3 {
+  font: 600 14px system-ui;
+  margin: 10px 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--cp-edge, #ddd);
+}
+.cp-efforts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.cp-model-sheet button.cp-effort {
+  min-height: 38px;
+  padding: 4px 2px;
+  font-size: 13px;
+  border-radius: 12px;
+  background: var(--cp-tint, #f3f3f4);
+  overflow-wrap: anywhere;
+}
+.cp-model-sheet button.cp-effort[data-effort="persistent"] {
+  grid-column: span 2;
+}
+.cp-model-sheet button.cp-effort[aria-pressed="true"],
+.cp-model-sheet button.cp-model-apply {
+  background: var(--cp-active, #171819);
+  color: var(--cp-inverse, #fff);
+}
+.cp-model-hint {
+  font: 400 13px/1.45 system-ui;
+  color: var(--cp-muted, #63666b);
+  margin: 12px 0;
+}
+.cp-model-sheet footer button {
+  min-height: 44px;
+  border-radius: 24px;
+  padding: 0 16px;
+}
+.cp-model-sheet button.cp-model-apply {
+  min-width: 42%;
+}
+.cp-model-apply:disabled {
+  opacity: 0.4;
+}
+@media (max-height: 540px) {
+  .cp-model-sheet section {
+    flex-shrink: 0;
+  }
+  .cp-model-list {
+    max-height: 32vh;
+  }
+}
+@media (max-width: 350px) {
+  .cp-model-sheet button.cp-effort {
+    font-size: 12px;
+  }
+}

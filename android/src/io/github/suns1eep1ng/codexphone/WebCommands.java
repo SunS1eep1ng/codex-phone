@@ -26,7 +26,7 @@ final class WebCommands {
         // Legacy mobile.js uses a boolean singleton. Keep it intact. The independent
         // activity IIFE can initialize even if that old singleton already exists.
         + "if(!window.codexPhoneMobile || !window.codexPhonePictures || !window.codexPhoneReminder"
-        + " || typeof"
+        + " || !window.codexPhoneModels || typeof"
         + " window.codexPhoneActivity?.back!=='function'||(document.querySelector('meta[name=codex-phone-interactions]')&&(!window.codexPhoneInbox||!window.codexPhoneLive))){\n"
         + mobileJs
         + "\n}\nreturn window.codexPhoneMenu?.()===true;})()";
@@ -51,6 +51,7 @@ final class WebCommands {
     return "(()=>{"
         + guard(gatewayJson)
         + "if(window.codexPhoneInbox?.back?.()===true)return 'handled';"
+        + "if(window.codexPhoneModels?.back?.()===true)return 'handled';"
         + "if(window.codexPhonePictures?.back?.()===true)return 'handled';"
         + "if(window.codexPhoneActivity?.back?.()===true)return 'handled';"
         + "const preview=document.querySelector('.diff-viewer-mobile-sheet-backdrop')"

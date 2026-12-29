@@ -80,9 +80,18 @@ await Promise.all(
         readFile(join(root, `src/${name}.${ext}`), "utf8"),
       ),
     );
-    if (ext === "js")
+    if (ext === "js") {
+      // An already-paired gateway may supply Activity CSS but no model picker.
+      const css = await readFile(join(root, "src/model-picker.css"), "utf8");
+      parts.push(`if (!window.codexPhoneModels && !document.getElementById("cp-model-style")) {
+        const style=document.createElement("style");
+        style.id="cp-model-style"; style.textContent=${JSON.stringify(css)};
+        document.head.append(style);
+      }`);
+      parts.push(await readFile(join(root, "src/model-picker.js"), "utf8"));
       for (const name of ["pictures.js", "reminder.js"])
         parts.push(await readFile(join(root, "android", name), "utf8"));
+    }
     await writeFile(
       join(assets, "mobile." + ext),
       parts.join(ext === "js" ? "\n;\n" : "\n"),
