@@ -4,6 +4,10 @@ Users download a signed APK from GitHub Releases. No Google services or Android 
 
 用户直接下载 release 的签名 APK，无需 Google 服务或构建工具。最低 API 26、target 35，需现代系统 WebView。公开版和开发版独立包名／配对 scheme，入口留空，不覆盖早期私人原型。
 
+From Android client v0.3.2, a paired user can enable a `remoteMessaging` foreground service to receive structured requests via the gateway's WSS channel. The app requests notification permission on Android 13+. It reconciles the authenticated inbox after wakeups and periodically while connected, with HTTPS polling during WSS failures. Only local deduplication hashes persist. A tap goes through the paired WebView and never submits an answer. Java-WebSocket and SLF4J API are pinned alongside ZXing in `upstream.lock.json`.
+
+v0.3.2 起，手机用户可在配对后开启待办通知。开启后会保持一条后台连接，耗电量和流量随网络情况变化。实机验收时先测试本机通知，然后把应用切到后台、锁屏，在电脑上触发真实题卡。确认手机只响一次、点击直达对应待办、电脑处理后提醒消失。切换 Wi-Fi 和移动数据后再次验证。系统强行停止应用或手机重启后，请重新打开应用。
+
 Build prerequisites: JDK 17+, Android SDK platform android-35, build-tools 35.0.0. Set `JAVA_HOME` and `ANDROID_SDK_ROOT` (`ANDROID_HOME` accepted). Tools/platform paths can be provided explicitly for a nonstandard SDK layout. The build checks the pinned SHA-256 of ZXing Core from Maven Central and runs the pairing/parser JVM tests for the public app. No Google services are needed to scan. Camera access is requested only after tapping Scan. The onboarding WebView uses local HTML with network access disabled. Chat opens in a separate authenticated WebView.
 
 扫码用的 ZXing Core 由构建脚本下载并按 `upstream.lock.json` 校验。公开包构建时会运行配对和解码的 JVM 测试。只有主动点扫码时才申请相机权限，预览帧在本机解码。配对界面使用禁止联网的本地 WebView，认证成功后另开会话 WebView。

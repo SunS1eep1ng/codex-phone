@@ -25,16 +25,26 @@ final class WebCommands {
         + ";document.head.append(style);}"
         // Legacy mobile.js uses a boolean singleton. Keep it intact. The independent
         // activity IIFE can initialize even if that old singleton already exists.
-        + "if(!window.codexPhoneMobile || !window.codexPhonePictures || typeof"
-        + " window.codexPhoneActivity?.back!=='function'||"
-        + "(document.querySelector('meta[name=codex-phone-interactions]')&&"
-        + "(!window.codexPhoneInbox||!window.codexPhoneLive))){\n"
+        + "if(!window.codexPhoneMobile || !window.codexPhonePictures || !window.codexPhoneReminder"
+        + " || typeof"
+        + " window.codexPhoneActivity?.back!=='function'||(document.querySelector('meta[name=codex-phone-interactions]')&&(!window.codexPhoneInbox||!window.codexPhoneLive))){\n"
         + mobileJs
         + "\n}\nreturn window.codexPhoneMenu?.()===true;})()";
   }
 
   static String pictures(String gatewayJson) {
     return "(()=>{" + guard(gatewayJson) + "return window.codexPhonePictures?.open?.()===true})()";
+  }
+
+  // Keep the notification target out of the URL, WebView history and saved route.
+  static String reminder(String gatewayJson, String deviceJson, String tokenJson) {
+    return "(()=>{"
+        + guard(gatewayJson)
+        + "return window.codexPhoneReminder?.("
+        + deviceJson
+        + ","
+        + tokenJson
+        + ")===true})()";
   }
 
   static String back(String gatewayJson) {

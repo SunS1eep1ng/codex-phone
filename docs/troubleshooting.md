@@ -8,7 +8,7 @@ For the standalone installer, open **远程vibe → 重新检查**. The three ro
 | No workers.dev subdomain | Set up a free workers.dev subdomain in Workers & Pages, then retry with the same account. |
 | Relay offline while Desktop works | Check the endpoint on mobile data. Pause, open **连接设置** and check the optional app proxy. For custom HTTPS, verify the panel's current gateway port and WebSocket forwarding. |
 | Phone browser works but APK fails | Include the installed Android app in any per-app VPN rules. Test again without consuming a pairing code. |
-| No alert while locked | Activity checks other conversations while the app is visible. Check the bell setting. A completed status requires a native completion signal. |
+| No alert while locked | Use Android v0.3.2+ and a v0.3.1+ gateway. Verify that Windows shows Ready. **••• → Reminders → Test alert** checks local notification display only. Check the Questions and approvals channel, lock-screen access, app-specific VPN routing and background limits. Allow background activity on Huawei. Reopen the app after a force stop or reboot. |
 | Missing question card | Upgrade the gateway and APK to v0.3.1 or newer. Refresh Activity → Inbox. Cards require native structured requests. Reply to plain text in chat. Older Desktop versions may support only synchronous questions. |
 | Inbox updates only on refresh | Forward the WebSocket upgrade, cookie and query for `/phone-api/live?deviceId=…`. Returning to the foreground reconnects and fetches open requests. |
 | No confirmation after sending | Inspect the original conversation first. Only if the request is still open, choose “I checked, enable submission” and submit again. Drafts live in the current page and clear on reload or app exit. |

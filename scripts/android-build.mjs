@@ -47,23 +47,30 @@ const run = (p, values) =>
     windowsHide: true,
     env: { ...process.env, JAVA_HOME: jdk },
   });
-const zxingAsset = lock.android.zxing;
-const zxingCache = join(root, ".cache/zxing-core-3.5.4.jar");
-const zxing = await downloadVerified(zxingAsset, zxingCache).catch((error) => {
-  // Shared CI addresses can hit Maven Central rate limits. Only retry HTTP
-  // download failures, and verify the mirror against the very same digest.
-  if (error.code !== 22 || !zxingAsset.mirror) throw error;
-  return downloadVerified(
-    { ...zxingAsset, url: zxingAsset.mirror },
-    zxingCache,
-  );
-});
+async function dependency(asset, filename = basename(asset.url)) {
+  const cache = join(root, ".cache", filename);
+  try {
+    return await downloadVerified(asset, cache);
+  } catch (error) {
+    // Shared CI addresses can hit Maven Central rate limits. Only retry HTTP
+    // failures, and verify the mirror against the very same digest.
+    if (error.code !== 22 || !asset.mirror) throw error;
+    return downloadVerified({ ...asset, url: asset.mirror }, cache);
+  }
+}
+const libraries = await Promise.all([
+  dependency(lock.android.zxing, "zxing-core-3.5.4.jar"),
+  dependency(lock.android.websocket),
+  dependency(lock.android.slf4j),
+]);
 const assets = join(destination, "assets");
 await mkdir(assets, { recursive: true });
 await copyFile(
   join(root, "licenses/Apache-2.0.txt"),
   join(assets, "ZXing-Apache-2.0.txt"),
 );
+for (const name of ["Java-WebSocket-MIT.txt", "SLF4J-MIT.txt"])
+  await copyFile(join(root, "licenses", name), join(assets, name));
 // The APK also runs against gateways predating the activity view. Keep the
 // mobile and activity initializers independent, in the same order as on web.
 await Promise.all(
@@ -74,7 +81,8 @@ await Promise.all(
       ),
     );
     if (ext === "js")
-      parts.push(await readFile(join(root, "android/pictures.js"), "utf8"));
+      for (const name of ["pictures.js", "reminder.js"])
+        parts.push(await readFile(join(root, "android", name), "utf8"));
     await writeFile(
       join(assets, "mobile." + ext),
       parts.join(ext === "js" ? "\n;\n" : "\n"),
@@ -150,7 +158,7 @@ run(join(jdk, "bin", exe("javac")), [
   "-target",
   "8",
   "-classpath",
-  [platform, zxing].join(delimiter),
+  [platform, ...libraries].join(delimiter),
   "-d",
   join(destination, "classes"),
   ...sources,
@@ -161,9 +169,11 @@ run(join(jdk, "bin", exe("javac")), [
 if (!debug) {
   const testClasses = join(destination, "host-tests");
   await mkdir(testClasses, { recursive: true });
-  const classpath = [testClasses, join(destination, "classes"), zxing].join(
-    delimiter,
-  );
+  const classpath = [
+    testClasses,
+    join(destination, "classes"),
+    ...libraries,
+  ].join(delimiter);
   run(join(jdk, "bin", exe("javac")), [
     "-encoding",
     "UTF-8",
@@ -173,6 +183,7 @@ if (!debug) {
     testClasses,
     join(root, "tests/PairLinkTest.java"),
     join(root, "tests/ImageStoreTest.java"),
+    join(root, "tests/ReminderStateTest.java"),
   ]);
   run(java, [
     "-cp",
@@ -187,6 +198,11 @@ if (!debug) {
     classpath,
     "io.github.suns1eep1ng.codexphone.ImageStoreTest",
   ]);
+  run(java, [
+    "-cp",
+    classpath,
+    "io.github.suns1eep1ng.codexphone.ReminderStateTest",
+  ]);
 }
 run(java, [
   "-cp",
@@ -198,7 +214,7 @@ run(java, [
   "26",
   "--output",
   join(destination, "dex"),
-  zxing,
+  ...libraries,
   ...(await files(join(destination, "classes"), ".class")),
 ]);
 run(join(jdk, "bin", exe("jar")), [

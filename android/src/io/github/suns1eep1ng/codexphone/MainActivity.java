@@ -48,6 +48,10 @@ public class MainActivity extends Activity {
   private final ExecutorService network = Executors.newSingleThreadExecutor();
   private final ConnectionRecovery recovery = new ConnectionRecovery();
   private SharedPreferences saved;
+  private ReminderSettings reminders;
+  private String pendingReminder;
+  private int reminderGeneration;
+  private boolean webReady;
   private LinearLayout root;
   private ConnectionScreen screen;
   private boolean dark, foregrounded;
@@ -141,6 +145,8 @@ public class MainActivity extends Activity {
               android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::onBackPressed);
     }
     saved = getSharedPreferences("connection", MODE_PRIVATE);
+    reminders = new ReminderSettings(this, saved);
+    pendingReminder = ReminderService.takeTap(getIntent());
     imageDirectory = new File(getNoBackupFilesDir(), "vibe-images-v1");
     if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
     dark =
@@ -180,6 +186,13 @@ public class MainActivity extends Activity {
   @Override
   protected void onNewIntent(Intent intent) {
     super.onNewIntent(intent);
+    String tap = ReminderService.takeTap(intent);
+    if (tap != null) {
+      pendingReminder = tap;
+      if (web == null && !connecting && saved.contains("credential")) connect();
+      else showReminder();
+      return;
+    }
     String link = consumeLink(intent);
     if (link.isEmpty() || connecting) return;
     if (web == null) {
@@ -197,6 +210,7 @@ public class MainActivity extends Activity {
   @Override
   protected void onPause() {
     foregrounded = false;
+    ReminderService.visible(false);
     lastPaused = SystemClock.elapsedRealtime();
     super.onPause();
   }
@@ -205,14 +219,59 @@ public class MainActivity extends Activity {
   protected void onResume() {
     super.onResume();
     foregrounded = true;
+    reminders.resume();
+    if (webReady) ReminderService.visible(true);
     if (!saved.contains("credential") || connecting || renewing) return;
     if (web == null && recovery.waiting() && !offline()) {
       connect();
     } else if (web != null) {
       long now = SystemClock.elapsedRealtime();
       if (recovery.renewOnResume(now) && !offline()) renewSilently(false);
-      else notifyRecovery(lastPaused != 0 && now - lastPaused >= 60000);
+      else {
+        notifyRecovery(lastPaused != 0 && now - lastPaused >= 60000);
+        showReminder();
+      }
     }
+  }
+
+  private void showReminder() {
+    if (!foregrounded || !webReady || web == null || !currentView(web) || renewing) return;
+    if (pendingReminder == null) {
+      reminders.offer();
+      return;
+    }
+    if (recovery.renewOnResume(SystemClock.elapsedRealtime()) && !offline()) {
+      renewSilently(false);
+      return;
+    }
+    deliverReminder(web, ++reminderGeneration, 0);
+  }
+
+  private void deliverReminder(WebView target, int serial, int attempt) {
+    if (serial != reminderGeneration
+        || !webReady
+        || !foregrounded
+        || pendingReminder == null
+        || !currentView(target)
+        || !sameOrigin(target.getUrl())) return;
+    target.evaluateJavascript(
+        WebCommands.reminder(
+            JSONObject.quote(saved.getString("gateway", "")),
+            JSONObject.quote(saved.getString("device", "")),
+            JSONObject.quote(pendingReminder)),
+        result -> {
+          if (serial != reminderGeneration || !currentView(target)) return;
+          if ("true".equals(result)) pendingReminder = null;
+          else if (attempt < 20)
+            target.postDelayed(() -> deliverReminder(target, serial, attempt + 1), 300);
+          else {
+            pendingReminder = null;
+            toast(
+                t(
+                    "待办暂时无法打开，请检查连接后进入「活动 → 待办」。",
+                    "Check your connection and open Activity → Inbox."));
+          }
+        });
   }
 
   // Short app switches probe in place. A full resync must respect local drafts.
@@ -236,6 +295,9 @@ public class MainActivity extends Activity {
   }
 
   private void clearViews() {
+    webReady = false;
+    reminderGeneration++;
+    ReminderService.visible(false);
     if (fileChooser != null) {
       fileChooser.onReceiveValue(null);
       fileChooser = null;
@@ -397,6 +459,10 @@ public class MainActivity extends Activity {
   @Override
   public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
     super.onRequestPermissionsResult(request, permissions, results);
+    if (request == ReminderSettings.REQUEST) {
+      reminders.permissionResult();
+      return;
+    }
     if (request != CAMERA_REQUEST || !current(scanGeneration) || screen == null) return;
     if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) openScanner();
     else unavailable();
@@ -533,6 +599,8 @@ public class MainActivity extends Activity {
                 linked.cookie,
                 generation,
                 () -> {
+                  ReminderService.disable(this, saved);
+                  pendingReminder = null;
                   saved
                       .edit()
                       .putString("gateway", gateway)
@@ -664,6 +732,7 @@ public class MainActivity extends Activity {
                 generation,
                 () -> {
                   if (web == null) return;
+                  if (pendingReminder != null) showReminder();
                   if (!requested) {
                     notifyRecovery(true);
                     return;
@@ -690,6 +759,7 @@ public class MainActivity extends Activity {
                   renewing = false;
                   recovery.renewalFailed(SystemClock.elapsedRealtime());
                   toast(cookieError());
+                  if (pendingReminder != null) showReminder();
                 });
           } catch (Exception e) {
             if (current(generation) && permanent(e)) discardImages();
@@ -703,6 +773,7 @@ public class MainActivity extends Activity {
                     return;
                   }
                   if (requested) toast(friendly(e));
+                  if (pendingReminder != null) showReminder();
                   // A failing renewal must not trigger a probe that immediately renews again.
                   // A subsequent foreground check or the page poll will retry once eligible.
                 });
@@ -774,6 +845,7 @@ public class MainActivity extends Activity {
                     t("重新连接", "Reconnect"),
                     t("查看连接入口", "Show gateway"),
                     t("清除图片缓存", "Clear image cache"),
+                    reminders.label(),
                     t("解除手机绑定", "Unpair phone")
                   },
                   (dialog, item) -> {
@@ -793,6 +865,7 @@ public class MainActivity extends Activity {
                           .setPositiveButton(t("完成", "Done"), null)
                           .show();
                     else if (item == 3) confirmClearImages();
+                    else if (item == 4) reminders.show();
                     else confirmUnpair();
                   })
               .setNegativeButton(t("取消", "Cancel"), null)
@@ -848,6 +921,11 @@ public class MainActivity extends Activity {
           @Override
           public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
             pageGeneration++;
+            if (currentView(view)) {
+              webReady = false;
+              reminderGeneration++;
+              ReminderService.visible(false);
+            }
           }
 
           @Override
@@ -893,8 +971,12 @@ public class MainActivity extends Activity {
               view.evaluateJavascript(
                   installScript,
                   merged -> {
-                    if (currentView(view) && page == pageGeneration && sameOrigin(view.getUrl()))
+                    if (currentView(view) && page == pageGeneration && sameOrigin(view.getUrl())) {
                       bar.setVisibility("true".equals(merged) ? View.GONE : View.VISIBLE);
+                      webReady = true;
+                      ReminderService.visible(foregrounded);
+                      showReminder();
+                    }
                   });
             } catch (java.io.IOException | IllegalStateException unavailable) {
               bar.setVisibility(View.VISIBLE);
@@ -1036,6 +1118,8 @@ public class MainActivity extends Activity {
                       whenCurrent(
                           generation,
                           () -> {
+                            ReminderService.disable(this, saved);
+                            pendingReminder = null;
                             saved.edit().clear().apply();
                             CookieManager manager = CookieManager.getInstance();
                             manager.removeAllCookies(

@@ -37,6 +37,16 @@
       "url": "https://repo.maven.apache.org/maven2/com/google/zxing/core/3.5.4/core-3.5.4.jar",
       "mirror": "https://maven-central.storage-download.googleapis.com/maven2/com/google/zxing/core/3.5.4/core-3.5.4.jar",
       "sha256": "71de5d89341b5fcf5dd89da7f44e84d825d0e084cdf3ec77c9abe26b0f0ceb13"
+    },
+    "websocket": {
+      "url": "https://repo.maven.apache.org/maven2/org/java-websocket/Java-WebSocket/1.6.1/Java-WebSocket-1.6.1.jar",
+      "mirror": "https://maven-central.storage-download.googleapis.com/maven2/org/java-websocket/Java-WebSocket/1.6.1/Java-WebSocket-1.6.1.jar",
+      "sha256": "4ad9ff6bb4d6910488a71b08d2a02545852ac327c37a38844f525f9e0332b6d5"
+    },
+    "slf4j": {
+      "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/2.0.20/slf4j-api-2.0.20.jar",
+      "mirror": "https://maven-central.storage-download.googleapis.com/maven2/org/slf4j/slf4j-api/2.0.20/slf4j-api-2.0.20.jar",
+      "sha256": "7e1446499b359675d8aabe6af2de86b85e72ae8a2a932c0b40d0e5ba57097439"
     }
   }
 }

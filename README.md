@@ -19,7 +19,7 @@ Open **Activity → Inbox** to review questions and approvals across conversatio
   <img src="docs/screens/questions.png" width="42%" alt="Pick an option and add details on a single question card">
 </p>
 
-*v0.3.1 in a narrow browser with simulated conversations. The bell in Activity toggles foreground alerts. Lock-screen push is unavailable.*
+*v0.3.1 in a narrow browser with simulated conversations. The bell in Activity toggles foreground alerts.*
 
 Windows 11 x64 · Android 8.0+ with a modern WebView · Self-hosted · MIT
 
@@ -45,6 +45,16 @@ Find **远程vibe** in Start. Enable **登录 Windows 时启动** to launch in t
 1. **On Windows**, open **远程vibe** from Start, choose **开启服务** (Start service) and look for **可以连接了** (Ready).
 2. **On Android**, pair once using **配对手机** (Pair phone) on the PC and **扫码连接** (Scan QR) on the phone. Reopen the app to keep going over Wi-Fi or mobile data.
 3. **Back at your desk**, open the same conversation in Codex and review what changed.
+
+### Get notified when Codex needs a decision
+
+Use **Android v0.3.2** with a v0.3.1 or newer PC gateway. The current source includes background reminders. The v0.3.1 APK linked above supports foreground alerts only. Install an update signed by the same key over your existing app to keep your pairing.
+
+1. Choose **Enable** when prompted and allow notifications. Use **••• → Reminders** to enable, test or turn them off. An ongoing notification shows connection status.
+2. Lock the phone or switch apps. When Codex requests an answer, command approval, file change or permissions, tap the notification to review it. Multiple requests open the inbox together. A decision on the PC clears the corresponding reminder after sync.
+3. On Huawei phones, allow background activity under App launch and enable lock-screen notifications for **Questions and approvals**. Power saving can delay delivery. Reopen the app after a force stop or reboot.
+
+The app uses your existing relay and works without Google services. Notifications show counts only. Ordinary chat messages and task completions do not trigger these alerts.
 
 ### Continue a Desktop side chat
 

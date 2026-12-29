@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.2 — Android reminders / 安卓待办通知 (unreleased)
+
+- Opt in to Android notifications for questions and approvals. Tap to review the current request or inbox. The app uses the existing v0.3.1 gateway and falls back to HTTPS checks if the live socket disconnects.
+- 安卓端支持后台提问和审批通知。点开后核对最新待办，保留原聊天草稿。沿用 v0.3.1 电脑端和现有配对，实时通道中断后自动定时检查。
+
 ## 0.3.1 — Answer from your phone / 手机端实时问答
 
 - Answer native question cards, including multi-question forms and supported asynchronous follow-ups. Open Activity → Inbox for questions, commands, file changes and permission requests.

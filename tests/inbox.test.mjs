@@ -8,6 +8,10 @@ const scripts = await Promise.all(
     readFile(new URL("../src/" + name + ".js", import.meta.url), "utf8"),
   ),
 );
+const reminderScript = await readFile(
+  new URL("../android/reminder.js", import.meta.url),
+  "utf8",
+);
 const pending = {
   id: 5,
   conversationId: "current",
@@ -68,6 +72,24 @@ class Element extends EventTarget {
     this.parentElement.children = this.parentElement.children.filter(
       (x) => x !== this,
     );
+    this.parentElement = null;
+  }
+  get isConnected() {
+    return !!this.parentElement;
+  }
+  set disabled(value) {
+    this.isDisabled = value;
+    if (this.observeDisabled) queueMicrotask(() => this.observeDisabled?.());
+  }
+  get disabled() {
+    return !!this.isDisabled;
+  }
+  querySelector(selector) {
+    if (selector === ".cp-inbox-top button:disabled")
+      return this.querySelector(".cp-inbox-top")
+        ?.querySelectorAll("button")
+        .find((node) => node.disabled);
+    return this.querySelectorAll(selector)[0];
   }
   querySelectorAll(selector) {
     return this.children.flatMap((child) => [
@@ -111,7 +133,7 @@ function phone({ legacy = false, muted = false, wide = false } = {}) {
     documentElement: { lang: "en" },
     getElementById: () => ({}),
     querySelector: (selector) =>
-      selector.includes("codex-phone-interactions") ? !legacy : null,
+      selector.includes("codex-phone-interactions") ? !legacy : get(selector),
     querySelectorAll: () => [],
     createElement: (tag) => new Element(tag),
     createElementNS: (_, tag) => new Element(tag),
@@ -134,8 +156,17 @@ function phone({ legacy = false, muted = false, wide = false } = {}) {
     navigator: { onLine: true },
     matchMedia: () => ({ matches: !wide, addEventListener() {} }),
     MutationObserver: class {
-      observe() {}
-      disconnect() {}
+      constructor(callback) {
+        this.callback = callback;
+      }
+      observe(node, options) {
+        if (!options.attributeFilter?.includes("disabled")) return;
+        this.node = node;
+        node.observeDisabled = this.callback;
+      }
+      disconnect() {
+        if (this.node) this.node.observeDisabled = null;
+      }
     },
     localStorage: { getItem: () => (muted ? "off" : null) },
     setTimeout(fn, ms) {
@@ -158,6 +189,7 @@ function phone({ legacy = false, muted = false, wide = false } = {}) {
     },
   };
   for (const script of scripts) runInNewContext(script, context);
+  runInNewContext(reminderScript, context);
   return {
     window,
     location,
@@ -195,6 +227,67 @@ function phone({ legacy = false, muted = false, wide = false } = {}) {
     },
   };
 }
+test("an Android reminder waits for the PC, opens the exact request and preserves drafts", async () => {
+  const p = phone();
+  const tap = p.window.codexPhoneReminder;
+  const first = { ...pending, token: "a".repeat(64) };
+  const second = { ...approval, token: "b".repeat(64) };
+  assert.equal(tap("other", first.token), false);
+  assert.equal(
+    phone({ legacy: true }).window.codexPhoneReminder("desk", ""),
+    false,
+  );
+  assert.equal(p.reads.length, 0);
+  const delayed = Promise.withResolvers();
+  p.read = delayed.promise;
+  assert.equal(tap("desk", first.token), true);
+  assert.equal(p.get(".cp-inbox-thread"), undefined);
+  p.read = null;
+  p.data = [second, first];
+  delayed.resolve(response({ deviceId: "desk", data: [second, first] }));
+  await settle();
+  assert.equal(p.get(".cp-inbox-top").children[1].textContent, "Question");
+  p.get(".cp-inbox-answer").input("my draft");
+  assert.equal(tap("desk", second.token), true);
+  await settle();
+  assert.equal(p.get(".cp-inbox-top").children[1].textContent, "Run command");
+  assert.equal(tap("desk", first.token), true);
+  await settle();
+  assert.equal(p.get(".cp-inbox-answer").value, "my draft");
+  assert.equal(tap("desk", ""), true);
+  await settle();
+  assert.equal(p.all(".cp-inbox-row").length, 2);
+  assert.equal(p.location.hash, "#/device/desk/thread/current");
+  assert.equal(p.posts.length, 0);
+});
+test("expired, interrupted and overtaken notification taps never open cached approvals", async () => {
+  const token = "c".repeat(64);
+  for (const scenario of ["resolved", "failed", "closed", "newer", "hidden"]) {
+    const p = phone();
+    p.data = [{ ...approval, token }];
+    await p.tick();
+    const read = Promise.withResolvers();
+    p.read = read.promise;
+    p.window.codexPhoneReminder("desk", token);
+    assert.equal(p.get(".cp-inbox-thread"), undefined);
+    if (scenario === "closed") p.api.back();
+    if (scenario === "newer") p.window.codexPhoneReminder("desk", "");
+    if (scenario === "hidden") {
+      p.document.hidden = true;
+      p.document.dispatchEvent(new Event("visibilitychange"));
+    }
+    const data =
+      scenario === "resolved"
+        ? [{ ...approval, token: "d".repeat(64) }]
+        : [{ ...approval, token }];
+    read.resolve(
+      response({ deviceId: "desk", data }, scenario === "failed" ? 503 : 200),
+    );
+    await settle();
+    assert.equal(p.get(".cp-inbox-thread"), undefined, scenario);
+    assert.equal(p.posts.length, 0);
+  }
+});
 test("older gateways make no inbox requests; active and wide screens still have an entry point", async () => {
   const legacy = phone({ legacy: true });
   assert.equal(legacy.api, undefined);
